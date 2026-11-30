@@ -11,6 +11,12 @@ public class PuntoLeyendaMapaDto
     public int Cantidad { get; set; }
 
     /// <summary>
+    /// Evidencia más antigua del punto. Es el destino del enlace interno
+    /// que se genera desde la leyenda del mapa.
+    /// </summary>
+    public int PrimeraEvidenciaId { get; set; }
+
+    /// <summary>
     /// Evidencias que forman parte de este punto. Permite que las páginas de
     /// evidencia del reporte muestren el mismo número de punto que el mapa.
     /// </summary>
@@ -130,6 +136,11 @@ public class MapaRutaReporteService : IMapaRutaReporteService
                 Orden = i + 1,
                 Hora = g.Evidencias.Min(e => e.DateCreated),
                 Cantidad = g.Cantidad,
+                PrimeraEvidenciaId = g.Evidencias
+                    .OrderBy(e => e.DateCreated)
+                    .ThenBy(e => e.EvidenciaId)
+                    .First()
+                    .EvidenciaId,
                 EvidenciaIds = g.Evidencias.Select(e => e.EvidenciaId).ToList()
             }).ToList()
         };

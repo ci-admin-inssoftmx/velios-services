@@ -579,7 +579,8 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                         CrearHeader(c, logoBytes, "INFORME DE TAREA", "Seguimiento de Ruta"));
 
                     page.Content().PaddingTop(10).Element(c =>
-                        PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, documentoIconBytes, carpetaIconBytes));
+                        PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, documentoIconBytes, carpetaIconBytes,
+                            tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
 
                     page.Footer().Element(c =>
                         CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
@@ -602,7 +603,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                     page.Header().Element(c =>
                         CrearHeader(c, logoBytes, "INFORME DE TAREA", (tarea.Titulo ?? "SIN TÍTULO").Replace("/", "").Trim()));
 
-                    page.Content().PaddingTop(10).PaddingLeft(48).Column(column =>
+                    page.Content().Section($"evidencia-{evidencia.EvidenciaId}").PaddingTop(10).PaddingLeft(48).Column(column =>
                     {
                         column.Spacing(6);
 

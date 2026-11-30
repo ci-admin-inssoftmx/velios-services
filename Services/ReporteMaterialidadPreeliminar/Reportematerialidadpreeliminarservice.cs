@@ -445,7 +445,8 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
                     page.Header().Element(c =>
 CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                     page.Content().PaddingTop(10).Element(c =>
-                        PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, _documentoIconBytes, _carpetaIconBytes));
+                        PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, _documentoIconBytes, _carpetaIconBytes,
+                            tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
                     page.Footer().Element(c =>
                         CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
                 });
@@ -470,7 +471,7 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                     page.Header().Element(c =>
                         CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", (tarea.Titulo ?? "SIN TÍTULO").Replace("/", "").Trim()));
 
-                    page.Content().PaddingTop(10).PaddingLeft(48).Column(column =>
+                    page.Content().Section($"evidencia-{evidencia.EvidenciaId}").PaddingTop(10).PaddingLeft(48).Column(column =>
                     {
                         column.Spacing(6);
 

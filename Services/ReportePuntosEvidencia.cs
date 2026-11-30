@@ -13,7 +13,7 @@ internal static class ReportePuntosEvidencia
 {
     public const string SinPunto = "Sin punto de ruta";
 
-    private const int MaxCaracteresDireccion = 110;
+    private const int MaxCaracteresDireccion = 95;
 
     /// <summary>
     /// Marca <see cref="EvidenciaReporteDto.PuntoOrden"/> y
@@ -74,10 +74,13 @@ internal static class ReportePuntosEvidencia
     {
         var tienePunto = evidencia.PuntoOrden.HasValue;
 
-        container.Background("#F9FAFB")
-            .Border(1).BorderColor("#E5E7EB")
+        container
+            .Background(tienePunto ? "#FFF7F2" : "#F9FAFB")
+            .Border(1)
+            .BorderColor(tienePunto ? "#F15A24" : "#D1D5DB")
             .CornerRadius(4)
-            .PaddingVertical(5).PaddingHorizontal(9)
+            .PaddingVertical(4)
+            .PaddingHorizontal(8)
             .Row(row =>
             {
                 row.AutoItem().AlignMiddle().Width(9).Height(11)
@@ -86,10 +89,25 @@ internal static class ReportePuntosEvidencia
 
                 row.ConstantItem(6);
 
-                row.RelativeItem().AlignMiddle()
-                    .Text(Texto(evidencia))
-                    .FontSize(9).SemiBold()
-                    .FontColor(tienePunto ? "#24364D" : "#6B7280");
+                row.RelativeItem().AlignMiddle().Text(text =>
+                {
+                    text.ClampLines(1);
+
+                    if (tienePunto)
+                    {
+                        text.Span($"Punto {evidencia.PuntoOrden!.Value}")
+                            .Bold().FontSize(9.5f).FontColor("#C2410C");
+                        text.Span("  ·  ")
+                            .FontSize(9).FontColor("#F15A24");
+                        text.Span(evidencia.PuntoEtiqueta ?? string.Empty)
+                            .SemiBold().FontSize(9).FontColor("#24364D");
+                    }
+                    else
+                    {
+                        text.Span(SinPunto)
+                            .SemiBold().FontSize(9).FontColor("#6B7280");
+                    }
+                });
             });
     }
 }
