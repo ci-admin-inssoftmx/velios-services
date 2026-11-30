@@ -1,6 +1,11 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using Hangfire;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+<<<<<<< HEAD
+=======
+using System.Diagnostics;
+>>>>>>> developDEV
 using System.Net.NetworkInformation;
 using velios.Api.Data;
 using velios.Api.Models.Clientes;
@@ -152,9 +157,75 @@ public class TareasController : ControllerBase
             var tareaIdsConRutaActiva = (await _tareaRutaRepository.ObtenerTareaIdsConRutaActivaAsync(tareaIds)).ToHashSet();
             // ─────────────────────────────────────────────────────────────────────
 
+<<<<<<< HEAD
             //var gastosPorTarea = await _db.GastosTarea.AsNoTracking().Where(g => tareaIds.Contains(g.IdTarea));
 
 
+=======
+            //var gastosPorTarea = await _db.GastosTarea.AsNoTracking().Whedentro de `data` y probar `GET /api/tasks`).
+
+
+
+            // ── OBSERVACIONES (TareaObservaciones + NOMCLICK_VELIOS_UAT.dbo.tb_Acciones) ──
+var observacionesAppPorTarea = (await _db.TareaObservaciones.AsNoTracking()
+        .Where(o => tareaIds.Contains(o.TareaId) && !string.IsNullOrWhiteSpace(o.Observacion))
+        .OrderByDescending(o => o.ObservacionId)
+        .Select(o => new { o.TareaId, Observacion = o.Observacion.Trim() })
+        .ToListAsync())
+    .GroupBy(o => o.TareaId)
+    .ToDictionary(g => g.Key, g => g.Select(x => x.Observacion).ToList());
+
+var observacionesAccionesPorTarea = new Dictionary<long, string>();
+if (tareaIds.Any())
+{
+    var conn = _db.Database.GetDbConnection();
+    var abrioConexion = conn.State != System.Data.ConnectionState.Open;
+    if (abrioConexion)
+    {
+        await conn.OpenAsync();
+    }
+
+    try
+    {
+        using var cmd = conn.CreateCommand();
+        var paramNames = new List<string>();
+        for (int i = 0; i < tareaIds.Count; i++)
+        {
+            var paramName = $"@p{i}";
+            paramNames.Add(paramName);
+            var p = cmd.CreateParameter();
+            p.ParameterName = paramName;
+            p.Value = tareaIds[i];
+            cmd.Parameters.Add(p);
+        }
+
+        cmd.CommandText = $@"
+            SELECT idRegistro, LTRIM(RTRIM(Observaciones)) AS Observaciones
+            FROM [NOMCLICK_VELIOS_UAT].[dbo].[tb_Acciones]
+            WHERE idRegistro IN ({string.Join(", ", paramNames)})
+              AND Observaciones IS NOT NULL
+              AND LTRIM(RTRIM(Observaciones)) <> ''";
+
+        using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            var idReg = Convert.ToInt64(reader["idRegistro"]);
+            var obsTexto = reader["Observaciones"]?.ToString()?.Trim();
+            if (!string.IsNullOrWhiteSpace(obsTexto))
+            {
+                observacionesAccionesPorTarea[idReg] = obsTexto;
+            }
+        }
+    }
+    finally
+    {
+        if (abrioConexion && conn.State == System.Data.ConnectionState.Open)
+        {
+            await conn.CloseAsync();
+        }
+    }
+}
+>>>>>>> developDEV
             // -------  Nueva lógica para historial de solicitudes de presupuesto excedido ----------
             // 
             // Se optienen los minutos que se toman en cuenta para determinar si el cliente no dio respuesta a una solicitud
@@ -214,8 +285,34 @@ public class TareasController : ControllerBase
             // ───────────────────────────────────────────────────────────────
 
             // ── COMBINAR ────────────────────────────────────────────────────
+            var observacionesCombinadas = new Dictionary<long, List<string>>();
+            foreach (var id in tareaIds)
+            {
+                var lista = new List<string>();
+
+                if (observacionesAccionesPorTarea.TryGetValue(id, out var obsAccion) &&
+                    !string.IsNullOrWhiteSpace(obsAccion))
+                {
+                    lista.Add(obsAccion);
+                }
+
+                if (observacionesAppPorTarea.TryGetValue(id, out var obsApp))
+                {
+                    foreach (var item in obsApp)
+                    {
+                        if (!string.IsNullOrWhiteSpace(item) && !lista.Contains(item))
+                        {
+                            lista.Add(item);
+                        }
+                    }
+                }
+
+                observacionesCombinadas[id] = lista;
+            }
+
             var data = tareas.Select(t => new
             {
+
                 t.tareaId,
                 t.taskId,
                 t.title,
@@ -236,6 +333,8 @@ public class TareasController : ControllerBase
                     rutaActiva = tareaIdsConRutaActiva.Contains(t.tareaId)
                 },
                 asistenciaDinamicaActiva = t.asistenciaDinamicaActiva, // ← NUEVO
+
+                observations = observacionesCombinadas.GetValueOrDefault(t.tareaId) ?? new List<string>(),
                 presupuesto = new
                 {
                     presupuestoAsignado = t.presupuestoAsignado,
@@ -343,11 +442,69 @@ public class TareasController : ControllerBase
                 .FirstOrDefaultAsync();
             // ──────────────────────────────────────────────────────────────────────
 
-            var observaciones = await _db.TareaObservaciones.AsNoTracking()
-                .Where(x => x.TareaId == tarea.Tarea.TareaId)
+            var observacionesApp = await _db.TareaObservaciones.AsNoTracking()
+                .Where(x => x.TareaId == tarea.Tarea.TareaId && !string.IsNullOrWhiteSpace(x.Observacion))
                 .OrderByDescending(x => x.ObservacionId)
-                .Select(x => x.Observacion)
+                .Select(x => x.Observacion.Trim())
                 .ToListAsync();
+
+            string? observacionAccion = null;
+            try
+            {
+                var conn = _db.Database.GetDbConnection();
+                var abrioConexion = conn.State != System.Data.ConnectionState.Open;
+                if (abrioConexion)
+                {
+                    await conn.OpenAsync();
+                }
+
+                try
+                {
+                    using var cmd = conn.CreateCommand();
+                    var p = cmd.CreateParameter();
+                    p.ParameterName = "@idRegistro";
+                    p.Value = tarea.Tarea.TareaId;
+                    cmd.Parameters.Add(p);
+
+                    cmd.CommandText = @"
+            SELECT TOP 1 LTRIM(RTRIM(Observaciones)) AS Observaciones
+            FROM [NOMCLICK_VELIOS_UAT].[dbo].[tb_Acciones]
+            WHERE idRegistro = @idRegistro
+              AND Observaciones IS NOT NULL
+              AND LTRIM(RTRIM(Observaciones)) <> ''";
+
+                    var result = await cmd.ExecuteScalarAsync();
+                    var texto = result?.ToString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(texto))
+                    {
+                        observacionAccion = texto;
+                    }
+                }
+                finally
+                {
+                    if (abrioConexion && conn.State == System.Data.ConnectionState.Open)
+                    {
+                        await conn.CloseAsync();
+                    }
+                }
+            }
+            catch (Exception exAcciones)
+            {
+                _logger.LogWarning(exAcciones, "No se pudo consultar observación de tb_Acciones para TareaId {TareaId} en Get.", tarea.Tarea.TareaId);
+            }
+
+            var observaciones = new List<string>();
+            if (!string.IsNullOrWhiteSpace(observacionAccion))
+            {
+                observaciones.Add(observacionAccion);
+            }
+            foreach (var obs in observacionesApp)
+            {
+                if (!observaciones.Contains(obs))
+                {
+                    observaciones.Add(obs);
+                }
+            }
 
             var evidencias = await _db.TareaEvidencias.AsNoTracking()
                 .Where(x => x.TareaId == tarea.Tarea.TareaId)
