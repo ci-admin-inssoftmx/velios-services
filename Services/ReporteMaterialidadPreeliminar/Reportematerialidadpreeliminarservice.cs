@@ -146,6 +146,8 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
             finally { semaforo.Release(); }
         }));
 
+        ReportePuntosEvidencia.Asignar(mapaRuta, evidencias);
+
         tarea.Evidencias = evidencias;
 
         var reporte = new ReporteMaterialidadDto
@@ -477,6 +479,9 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
 
                         column.Item().Text(tarea.EstatusNombre ?? "Avance")
                             .FontSize(10).SemiBold().FontColor("#6B7280");
+
+                        column.Item().Element(c =>
+                            ReportePuntosEvidencia.Render(c, evidencia));
 
                         column.Item().Row(row =>
                         {

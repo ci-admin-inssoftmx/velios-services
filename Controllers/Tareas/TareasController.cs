@@ -13,6 +13,7 @@ using velios.Api.Models.Tareas.Requests;
 using velios.Api.Utils;
 using static QRCoder.PayloadGenerator;
 using static System.Runtime.InteropServices.JavaScript.JSType;
+
 namespace velios.Api.Controllers;
 
 /// <summary>
@@ -31,12 +32,18 @@ public class TareasController : ControllerBase
     private readonly AppDbContext _db;
     private readonly ILogger<TareasController> _logger;
     private readonly ITareaRutaRepository _tareaRutaRepository;
+    private readonly string? _nomClickConnectionString;
 
-    public TareasController(AppDbContext db, ILogger<TareasController> logger, ITareaRutaRepository tareaRutaRepository)
+    public TareasController(
+        AppDbContext db,
+        ILogger<TareasController> logger,
+        ITareaRutaRepository tareaRutaRepository,
+        IConfiguration configuration)
     {
         _db = db;
         _logger = logger;
         _tareaRutaRepository = tareaRutaRepository;
+        _nomClickConnectionString = configuration.GetConnectionString("nomclickConnection");
     }
 
     /// <summary>
@@ -97,8 +104,8 @@ public class TareasController : ControllerBase
                     advance = x.e.Porcentaje,
                     status = x.e.Nombre,
                     statusId = x.e.EstatusTareaId,
-                    seguimientoRutaActivo = x.t.SeguimientoRutaActivo, // ← NUEVO
-                    asistenciaDinamicaActiva = x.t.AsistenciaDinamicaActiva, // ← NUEVO
+                    seguimientoRutaActivo = x.t.SeguimientoRutaActivo,
+                    asistenciaDinamicaActiva = x.t.AsistenciaDinamicaActiva,
                     planTrabajo = x.p != null ? x.p.Nombre : "SIN PLAN",
                     client = new
                     {
@@ -138,7 +145,6 @@ public class TareasController : ControllerBase
                         colonia = x.ct == null ? null : x.ct.Colonia,
                         municipio = x.ct == null ? null : x.ct.Municipio,
                         codigoPostal = x.ct == null ? null : x.ct.CodigoPostal
-
                     },
                     presupuestoAsignado = x.t.PresupuestoAsignado,
                     presupuestoUsado = x.t.PresupuestoUsado,
@@ -146,93 +152,76 @@ public class TareasController : ControllerBase
                     presupuestoFinalAutorizado = x.t.PresupuestoFinalAutorizado
                 }).ToListAsync();
 
-            // ── GASTOS — se traen en una sola query con todos los TareaIds ──
-            // ── GASTOS — se traen en una sola query con todos los TareaIds ──
             var tareaIds = tareas.Select(x => x.tareaId).ToList();
 
-            // ── RUTAS ACTIVAS — se traen en una sola query con todos los TareaIds ──
+            // ── RUTAS ACTIVAS ──────────────────────────────────────────────
             var tareaIdsConRutaActiva = (await _tareaRutaRepository.ObtenerTareaIdsConRutaActivaAsync(tareaIds)).ToHashSet();
-            // ─────────────────────────────────────────────────────────────────────
 
-            //var gastosPorTarea = await _db.GastosTarea.AsNoTracking().Whedentro de `data` y probar `GET /api/tasks`).
+            // ── OBSERVACIONES DE APP (TareaObservaciones) ──────────────────
+            var observacionesAppRaw = tareaIds.Any()
+                ? await _db.TareaObservaciones.AsNoTracking()
+                    .Where(x => tareaIds.Contains(x.TareaId) && !string.IsNullOrWhiteSpace(x.Observacion))
+                    .OrderByDescending(x => x.ObservacionId)
+                    .Select(x => new { x.TareaId, Observacion = x.Observacion.Trim() })
+                    .ToListAsync()
+                : [];
 
+            var observacionesAppPorTarea = observacionesAppRaw
+                .GroupBy(x => x.TareaId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(x => x.Observacion).Where(o => !string.IsNullOrWhiteSpace(o)).Distinct().ToList()
+                );
 
-
-            // ── OBSERVACIONES (TareaObservaciones + NOMCLICK_VELIOS_UAT.dbo.tb_Acciones) ──
-var observacionesAppPorTarea = (await _db.TareaObservaciones.AsNoTracking()
-        .Where(o => tareaIds.Contains(o.TareaId) && !string.IsNullOrWhiteSpace(o.Observacion))
-        .OrderByDescending(o => o.ObservacionId)
-        .Select(o => new { o.TareaId, Observacion = o.Observacion.Trim() })
-        .ToListAsync())
-    .GroupBy(o => o.TareaId)
-    .ToDictionary(g => g.Key, g => g.Select(x => x.Observacion).ToList());
-
-var observacionesAccionesPorTarea = new Dictionary<long, string>();
-if (tareaIds.Any())
-{
-    var conn = _db.Database.GetDbConnection();
-    var abrioConexion = conn.State != System.Data.ConnectionState.Open;
-    if (abrioConexion)
-    {
-        await conn.OpenAsync();
-    }
-
-    try
-    {
-        using var cmd = conn.CreateCommand();
-        var paramNames = new List<string>();
-        for (int i = 0; i < tareaIds.Count; i++)
-        {
-            var paramName = $"@p{i}";
-            paramNames.Add(paramName);
-            var p = cmd.CreateParameter();
-            p.ParameterName = paramName;
-            p.Value = tareaIds[i];
-            cmd.Parameters.Add(p);
-        }
-
-        cmd.CommandText = $@"
-            SELECT idRegistro, LTRIM(RTRIM(Observaciones)) AS Observaciones
-            FROM [NOMCLICK_VELIOS_UAT].[dbo].[tb_Acciones]
-            WHERE idRegistro IN ({string.Join(", ", paramNames)})
-              AND Observaciones IS NOT NULL
-              AND LTRIM(RTRIM(Observaciones)) <> ''";
-
-        using var reader = await cmd.ExecuteReaderAsync();
-        while (await reader.ReadAsync())
-        {
-            var idReg = Convert.ToInt64(reader["idRegistro"]);
-            var obsTexto = reader["Observaciones"]?.ToString()?.Trim();
-            if (!string.IsNullOrWhiteSpace(obsTexto))
+            // ── OBSERVACIONES EXTERNAS (nomclickConnection -> dbo.tb_Acciones)
+            var observacionesAccionesPorTarea = new Dictionary<long, string>();
+            if (tareaIds.Any() && !string.IsNullOrWhiteSpace(_nomClickConnectionString))
             {
-                observacionesAccionesPorTarea[idReg] = obsTexto;
+                try
+                {
+                    await using var conn = new Microsoft.Data.SqlClient.SqlConnection(_nomClickConnectionString);
+                    await conn.OpenAsync();
+
+                    await using var cmd = conn.CreateCommand();
+                    var paramNames = new List<string>();
+                    for (int i = 0; i < tareaIds.Count; i++)
+                    {
+                        var paramName = $"@p{i}";
+                        paramNames.Add(paramName);
+                        var p = cmd.CreateParameter();
+                        p.ParameterName = paramName;
+                        p.Value = tareaIds[i];
+                        cmd.Parameters.Add(p);
+                    }
+
+                    cmd.CommandText = $@"
+                        SELECT idRegistro, LTRIM(RTRIM(Observaciones)) AS Observaciones
+                        FROM [dbo].[tb_Acciones]
+                        WHERE idRegistro IN ({string.Join(", ", paramNames)})
+                          AND Observaciones IS NOT NULL
+                          AND LTRIM(RTRIM(Observaciones)) <> ''";
+
+                    await using var reader = await cmd.ExecuteReaderAsync();
+                    while (await reader.ReadAsync())
+                    {
+                        var idReg = Convert.ToInt64(reader["idRegistro"]);
+                        var obsTexto = reader["Observaciones"]?.ToString()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(obsTexto))
+                        {
+                            observacionesAccionesPorTarea[idReg] = obsTexto;
+                        }
+                    }
+                }
+                catch (Exception exAcciones)
+                {
+                    _logger.LogWarning(exAcciones, "No se pudieron consultar observaciones de tb_Acciones en List.");
+                }
             }
-        }
-    }
-    finally
-    {
-        if (abrioConexion && conn.State == System.Data.ConnectionState.Open)
-        {
-            await conn.CloseAsync();
-        }
-    }
-}
-            // -------  Nueva lógica para historial de solicitudes de presupuesto excedido ----------
-            // 
-            // Se optienen los minutos que se toman en cuenta para determinar si el cliente no dio respuesta a una solicitud
-            //Por default deben ser 1440 minitos = 24 horas
-            var minutosSegundaNotificacion =
-                await GetMinutosSegundaNotificacionAsync();
 
-
-            // Se optiene el id del estatus del gasto con la clave SIN_RESPUESTA
-            var idEstatusGastoSinRespuesta =
-                await GetIdEstatusGastoSinRespuestaAsync(Constants.EstatusGasto.SIN_RESPUESTA);
-
-            //determina la fecha limite de acuerdo a minutosSegundaNotificacion
-            var fechaLimite = DateTime.Now.AddMinutes(
-                -minutosSegundaNotificacion);
-
+            // ── GASTOS Y SOLICITUDES DE PRESUPUESTO EXCEDIDO ──────────────
+            var minutosSegundaNotificacion = await GetMinutosSegundaNotificacionAsync();
+            var idEstatusGastoSinRespuesta = await GetIdEstatusGastoSinRespuestaAsync(Constants.EstatusGasto.SIN_RESPUESTA);
+            var fechaLimite = DateTime.Now.AddMinutes(-minutosSegundaNotificacion);
 
             var gastosPorTarea = await _db.GastosTarea.AsNoTracking()
                 .Where(g => tareaIds.Contains(g.IdTarea))
@@ -243,9 +232,9 @@ if (tareaIds.Any())
                     idGasto = g.IdGastoTarea,
                     gasto = g.Gasto,
                     fechaRegistro = g.FechaRegistro,
-                    descripcion = g.Descripcion,        // ← NUEVO
-                    registeredById = g.RegisteredById,     // ← NUEVO
-                    registeredByType = g.RegisteredByType,   // ← NUEVO
+                    descripcion = g.Descripcion,
+                    registeredById = g.RegisteredById,
+                    registeredByType = g.RegisteredByType,
                     nombreUsuario = g.RegisteredByType == "Proveedor"
                         ? _db.Proveedores
                             .Where(p => p.ProveedorId == g.RegisteredById)
@@ -273,9 +262,8 @@ if (tareaIds.Any())
                     minutosSegundaNotificacion
                 })
                 .ToListAsync();
-            // ───────────────────────────────────────────────────────────────
 
-            // ── COMBINAR ────────────────────────────────────────────────────
+            // ── COMBINAR OBSERVACIONES ────────────────────────────────────
             var observacionesCombinadas = new Dictionary<long, List<string>>();
             foreach (var id in tareaIds)
             {
@@ -303,7 +291,6 @@ if (tareaIds.Any())
 
             var data = tareas.Select(t => new
             {
-
                 t.tareaId,
                 t.taskId,
                 t.title,
@@ -318,13 +305,12 @@ if (tareaIds.Any())
                 t.trabajador,
                 t.supervisor,
                 t.centroTrabajo,
-                seguimientoRuta = new // ← NUEVO
+                seguimientoRuta = new
                 {
                     activo = t.seguimientoRutaActivo,
                     rutaActiva = tareaIdsConRutaActiva.Contains(t.tareaId)
                 },
-                asistenciaDinamicaActiva = t.asistenciaDinamicaActiva, // ← NUEVO
-
+                asistenciaDinamicaActiva = t.asistenciaDinamicaActiva,
                 observations = observacionesCombinadas.GetValueOrDefault(t.tareaId) ?? new List<string>(),
                 presupuesto = new
                 {
@@ -347,11 +333,9 @@ if (tareaIds.Any())
                             g.fechaClienteRespuestaGasto,
                             g.excedeTiempoRespuesta,
                             g.minutosSegundaNotificacion
-
                         }).ToList()
                 }
             }).ToList();
-            // ───────────────────────────────────────────────────────────────
 
             return Ok(new ApiResponse<object>
             {
@@ -383,22 +367,9 @@ if (tareaIds.Any())
         var requestId = Guid.NewGuid().ToString();
         try
         {
-
-            // Se optienen los minutos que se toman en cuenta para determinar si el cliente no dio respuesta a una solicitud
-            //Por default deben ser 1440 minitos = 24 horas
-            var minutosSegundaNotificacion =
-                await GetMinutosSegundaNotificacionAsync();
-
-            // Se optiene el id del estatus del gasto con la clave SIN_RESPUESTA
-            var idEstatusGastoSinRespuesta =
-                await GetIdEstatusGastoSinRespuestaAsync(Constants.EstatusGasto.SIN_RESPUESTA);
-
-            //determina la fecha limite de acuerdo a minutosSegundaNotificacion
-            var fechaLimite = DateTime.Now.AddMinutes(
-                -minutosSegundaNotificacion);
-
-
-
+            var minutosSegundaNotificacion = await GetMinutosSegundaNotificacionAsync();
+            var idEstatusGastoSinRespuesta = await GetIdEstatusGastoSinRespuestaAsync(Constants.EstatusGasto.SIN_RESPUESTA);
+            var fechaLimite = DateTime.Now.AddMinutes(-minutosSegundaNotificacion);
 
             var tarea = await (
                 from t in _db.Tareas.AsNoTracking()
@@ -412,7 +383,6 @@ if (tareaIds.Any())
                 return NotFound(new ApiResponse<object> { request_id = requestId, success = false, message = "Tarea no encontrada.", statusCode = 404 });
             }
 
-            // ── CENTRO DE TRABAJO ──────────────────────────────────────────────────
             var centroTrabajo = await _db.CentrosTrabajo.AsNoTracking()
                 .Where(x => x.CentroTrabajoId == tarea.Tarea.CentroTrabajoId && !x.IsDeleted)
                 .Select(x => new
@@ -431,7 +401,6 @@ if (tareaIds.Any())
                     codigoPostal = x.CodigoPostal
                 })
                 .FirstOrDefaultAsync();
-            // ──────────────────────────────────────────────────────────────────────
 
             var observacionesApp = await _db.TareaObservaciones.AsNoTracking()
                 .Where(x => x.TareaId == tarea.Tarea.TareaId && !string.IsNullOrWhiteSpace(x.Observacion))
@@ -440,29 +409,25 @@ if (tareaIds.Any())
                 .ToListAsync();
 
             string? observacionAccion = null;
-            try
+            if (!string.IsNullOrWhiteSpace(_nomClickConnectionString))
             {
-                var conn = _db.Database.GetDbConnection();
-                var abrioConexion = conn.State != System.Data.ConnectionState.Open;
-                if (abrioConexion)
-                {
-                    await conn.OpenAsync();
-                }
-
                 try
                 {
-                    using var cmd = conn.CreateCommand();
+                    await using var conn = new Microsoft.Data.SqlClient.SqlConnection(_nomClickConnectionString);
+                    await conn.OpenAsync();
+
+                    await using var cmd = conn.CreateCommand();
                     var p = cmd.CreateParameter();
                     p.ParameterName = "@idRegistro";
                     p.Value = tarea.Tarea.TareaId;
                     cmd.Parameters.Add(p);
 
                     cmd.CommandText = @"
-            SELECT TOP 1 LTRIM(RTRIM(Observaciones)) AS Observaciones
-            FROM [NOMCLICK_VELIOS_UAT].[dbo].[tb_Acciones]
-            WHERE idRegistro = @idRegistro
-              AND Observaciones IS NOT NULL
-              AND LTRIM(RTRIM(Observaciones)) <> ''";
+                        SELECT TOP 1 LTRIM(RTRIM(Observaciones)) AS Observaciones
+                        FROM [dbo].[tb_Acciones]
+                        WHERE idRegistro = @idRegistro
+                          AND Observaciones IS NOT NULL
+                          AND LTRIM(RTRIM(Observaciones)) <> ''";
 
                     var result = await cmd.ExecuteScalarAsync();
                     var texto = result?.ToString()?.Trim();
@@ -471,17 +436,10 @@ if (tareaIds.Any())
                         observacionAccion = texto;
                     }
                 }
-                finally
+                catch (Exception exAcciones)
                 {
-                    if (abrioConexion && conn.State == System.Data.ConnectionState.Open)
-                    {
-                        await conn.CloseAsync();
-                    }
+                    _logger.LogWarning(exAcciones, "No se pudo consultar observación de tb_Acciones para TareaId {TareaId} en Get.", tarea.Tarea.TareaId);
                 }
-            }
-            catch (Exception exAcciones)
-            {
-                _logger.LogWarning(exAcciones, "No se pudo consultar observación de tb_Acciones para TareaId {TareaId} en Get.", tarea.Tarea.TareaId);
             }
 
             var observaciones = new List<string>();
@@ -504,7 +462,7 @@ if (tareaIds.Any())
                 {
                     type = x.Tipo ?? "IMAGE",
                     url = x.UrlArchivo ?? "",
-                    rutaId = x.RutaId, // ← NUEVO
+                    rutaId = x.RutaId,
                     mimeType = x.MimeType ?? null,
                     sizeInBytes = x.SizeBytes ?? null,
                     createdAt = x.DateCreated,
@@ -555,7 +513,7 @@ if (tareaIds.Any())
                     performedBy = tl.PerformedBy,
                     performedAt = tl.PerformedAt
                 }).ToListAsync();
-            // ── GASTOS ────────────────────────────────────────────────────────────
+
             var gastos = await _db.GastosTarea.AsNoTracking()
                 .Where(x => x.IdTarea == tarea.Tarea.TareaId)
                 .OrderBy(x => x.IdGastoTarea)
@@ -564,9 +522,9 @@ if (tareaIds.Any())
                     idGasto = x.IdGastoTarea,
                     gasto = x.Gasto,
                     fechaRegistro = x.FechaRegistro,
-                    descripcion = x.Descripcion,        // ← NUEVO
-                    registeredById = x.RegisteredById,     // ← NUEVO
-                    registeredByType = x.RegisteredByType,   // ← NUEVO
+                    descripcion = x.Descripcion,
+                    registeredById = x.RegisteredById,
+                    registeredByType = x.RegisteredByType,
                     nombreUsuario = x.RegisteredByType == "Proveedor"
                         ? _db.Proveedores
                             .Where(p => p.ProveedorId == x.RegisteredById)
@@ -594,11 +552,11 @@ if (tareaIds.Any())
                     minutosSegundaNotificacion
                 })
                 .ToListAsync();
-            // ─────────────────────────────────────────────────────────────────────
+
             var ultimaRuta = await _tareaRutaRepository.ObtenerUltimaRutaPorTareaAsync(tarea.Tarea.TareaId);
             return Ok(new
             {
-                tareaId = tarea.Tarea.TareaId,          // ← NUEVO: id numérico real
+                tareaId = tarea.Tarea.TareaId,
                 taskId = tarea.Tarea.TaskCode,
                 title = tarea.Tarea.Titulo,
                 description = tarea.Tarea.Descripcion,
@@ -606,15 +564,14 @@ if (tareaIds.Any())
                 status = tarea.Estatus.Nombre,
                 advance = tarea.Estatus.Porcentaje,
                 statusId = tarea.Estatus.EstatusTareaId,
-                seguimientoRutaActivo = tarea.Tarea.SeguimientoRutaActivo, // ← NUEVO
-                asistenciaDinamicaActiva = tarea.Tarea.AsistenciaDinamicaActiva, // ← NUEVO
-                seguimientoRuta = new  // ← NUEVO
+                seguimientoRutaActivo = tarea.Tarea.SeguimientoRutaActivo,
+                asistenciaDinamicaActiva = tarea.Tarea.AsistenciaDinamicaActiva,
+                seguimientoRuta = new
                 {
                     activo = tarea.Tarea.SeguimientoRutaActivo,
                     rutaActiva = await _tareaRutaRepository.ObtenerRutaActivaAsync(tarea.Tarea.TareaId) != null,
                     ultimaRutaId = ultimaRuta?.Id
                 },
-
                 createdAt = tarea.Tarea.DateCreated,
                 updatedAt = tarea.Tarea.DateModified,
                 client = new { name = tarea.Cliente.RazonSocial ?? tarea.Cliente.NombreComercial ?? "SIN NOMBRE" },
@@ -646,8 +603,6 @@ if (tareaIds.Any())
                     dueDate = tarea.Tarea.FechaVencimiento
                 },
                 centroTrabajo = centroTrabajo,
-
-                // ── NUEVO ────────────────────────────────────────────────────────
                 presupuesto = new
                 {
                     presupuestoAsignado = tarea.Tarea.PresupuestoAsignado,
@@ -656,7 +611,6 @@ if (tareaIds.Any())
                     presupuestoFinalAutorizado = tarea.Tarea.PresupuestoFinalAutorizado,
                     gastos
                 }
-                // ─────────────────────────────────────────────────────────────────
             });
         }
         catch (Exception ex)
@@ -665,6 +619,7 @@ if (tareaIds.Any())
             return BadRequest(new ApiResponse<object> { request_id = requestId, success = false, message = "Error al consultar tarea.", statusCode = 400, errors = GetErrorMessages(ex) });
         }
     }
+
     /// <summary>
     /// Actualiza una tarea agregando evidencias, observación y/o cambio de estatus.
     /// </summary>
@@ -736,8 +691,6 @@ if (tareaIds.Any())
                 });
             }
 
-
-
             if (model.EstatusTareaId > 0)
             {
                 var existeEstatus = await _db.EstatusTareas
@@ -803,13 +756,8 @@ if (tareaIds.Any())
 
             if (model.EvidencePhotos != null && model.EvidencePhotos.Any())
             {
-                // RN-001: si la tarea requiere seguimiento de ruta, el request debe traer una ruta activa
                 if (tarea.SeguimientoRutaActivo)
                 {
-                    // Compatibilidad: si el cliente (p. ej. una versión anterior de la app) no envía rutaId,
-                    // se usa la ruta activa de la tarea. Solo puede haber una ruta activa por tarea
-                    // (IniciarRutaAsync lo impide), así que no hay ambigüedad. Si no existe ninguna ruta
-                    // activa, se mantiene el error original más abajo.
                     if (model.RutaId is null)
                     {
                         var rutaActivaDeLaTarea = await _tareaRutaRepository.ObtenerRutaActivaAsync(tarea.TareaId);
@@ -830,10 +778,8 @@ if (tareaIds.Any())
                             message = "Esta tarea requiere iniciar una ruta antes de registrar evidencias.",
                             errors = new[]
                             {
-                    new { field = "rutaId", message = "rutaId es obligatorio para esta tarea." }
-                }
-
-
+                                new { field = "rutaId", message = "rutaId es obligatorio para esta tarea." }
+                            }
                         });
                     }
 
@@ -846,21 +792,18 @@ if (tareaIds.Any())
                             message = "La ruta indicada no está activa.",
                             errors = new[]
                             {
-                    new { field = "rutaId", message = "Inicia o reanuda la ruta antes de continuar." }
-                }
+                                new { field = "rutaId", message = "Inicia o reanuda la ruta antes de continuar." }
+                            }
                         });
                     }
-
                 }
 
-                // ── NUEVO: Asistencia dinámica — requiere asistencia registrada hoy antes de capturar evidencias ──
                 if (tarea.AsistenciaDinamicaActiva)
                 {
                     var trabajadoresValidos = new List<long>();
                     if (tarea.TrabajadorId.HasValue) trabajadoresValidos.Add(tarea.TrabajadorId.Value);
                     if (tarea.SupervisorId.HasValue) trabajadoresValidos.Add(tarea.SupervisorId.Value);
 
-                    // Si el token JWT trae el claim del trabajador/usuario que hace la petición, incluirlo
                     var claimId = User?.FindFirst("trabajadorId")?.Value
                                ?? User?.FindFirst("TrabajadorId")?.Value
                                ?? User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
@@ -915,7 +858,6 @@ if (tareaIds.Any())
                         });
                     }
                 }
-                // ──────────────────────────────────────────────────────────────────────────────
 
                 foreach (var item in model.EvidencePhotos)
                 {
@@ -940,7 +882,6 @@ if (tareaIds.Any())
                         VersionApp = item.DeviceInfo?.AppVersion,
                         ModeloDispositivo = item.DeviceInfo?.DeviceModel,
                         VersionOS = item.DeviceInfo?.OsVersion,
-                        // --- NUEVOS CAMPOS ---
                         Comentario = item.Comentario?.Trim(),
                         Progreso = item.Progreso,
                         EvidenceHash = item.EvidenceHash?.Trim(),
@@ -948,8 +889,7 @@ if (tareaIds.Any())
                         InstallationId = item.DeviceInfo?.InstallationId,
                         DeviceIdentifier = item.DeviceInfo?.DeviceIdentifier,
                         IsPhysicalDevice = item.DeviceInfo?.IsPhysicalDevice,
-                        RutaId = model.RutaId, // ← NUEVO, RN-006
-                                               // ---------------------
+                        RutaId = model.RutaId,
                         DateCreated = DateTime.UtcNow
                     });
                 }
@@ -1024,18 +964,6 @@ if (tareaIds.Any())
         }
     }
 
-
-    /// <summary>
-    /// Obtiene los mensajes de error de una excepción y de todas sus excepciones
-    /// internas asociadas.
-    /// </summary>
-    /// <param name="ex">
-    /// Excepción de la que se desean obtener los mensajes de error.
-    /// </param>
-    /// <returns>
-    /// Lista de mensajes correspondientes a la excepción principal y a cada una
-    /// de sus excepciones internas, en el orden en que se encuentran anidadas.
-    /// </returns>
     private static List<string> GetErrorMessages(Exception ex)
     {
         var errors = new List<string>();
@@ -1049,9 +977,7 @@ if (tareaIds.Any())
 
         return errors;
     }
-    /// <summary>
-    /// Activa o desactiva el Seguimiento de ruta para una tarea, desde Web Proveedor.
-    /// </summary>
+
     [HttpPut("{taskId}/seguimiento-ruta")]
     public async Task<ActionResult<object>> ActualizarSeguimientoRuta(string taskId, [FromBody] bool activo)
     {
@@ -1092,9 +1018,7 @@ if (tareaIds.Any())
             });
         }
     }
-    /// <summary>
-    /// Activa o desactiva Asistencia dinámica para una tarea, desde Web Proveedor.
-    /// </summary>
+
     [HttpPut("{taskId}/asistencia-dinamica")]
     public async Task<ActionResult<object>> ActualizarAsistenciaDinamica(string taskId, [FromBody] bool activo)
     {
@@ -1136,17 +1060,6 @@ if (tareaIds.Any())
         }
     }
 
-    /// <summary>
-    /// Obtiene la cantidad de minutos configurada para determinar el tiempo de espera
-    /// antes de enviar una segunda notificación.
-    /// </summary>
-    /// <returns>
-    /// Cantidad de minutos configurada para la segunda notificación.
-    /// </returns>
-    /// <exception cref="InvalidOperationException">
-    /// Se produce cuando la configuración no existe o su valor no es un número entero
-    /// válido mayor que cero.
-    /// </exception>
     private async Task<int> GetMinutosSegundaNotificacionAsync()
     {
         var configuracion = await _db.ConfiguracionNotificacion
@@ -1158,18 +1071,6 @@ if (tareaIds.Any())
         return GetConfigInt(configuracion?.Valor);
     }
 
-    /// <summary>
-    /// Convierte el valor de una configuración a un número entero válido.
-    /// </summary>
-    /// <param name="valor">
-    /// Valor de configuración que se desea convertir.
-    /// </param>
-    /// <returns>
-    /// Número entero obtenido a partir del valor proporcionado.
-    /// </returns>
-    /// <exception cref="InvalidOperationException">
-    /// Se produce cuando el valor no es un número entero válido o es menor o igual a cero.
-    /// </exception>
     private int GetConfigInt(string? valor)
     {
         if (!int.TryParse(valor, out var resultado) || resultado <= 0)
@@ -1181,20 +1082,6 @@ if (tareaIds.Any())
         return resultado;
     }
 
-
-    /// <summary>
-    /// Obtiene el identificador del estatus de gasto correspondiente a la descripción
-    /// proporcionada.
-    /// </summary>
-    /// <param name="estatusDesc">
-    /// Descripción del estatus de gasto que se desea consultar.
-    /// </param>
-    /// <returns>
-    /// Identificador del estatus de gasto encontrado.
-    /// </returns>
-    /// <exception cref="InvalidOperationException">
-    /// Se produce cuando no existe un estatus de gasto con la descripción proporcionada.
-    /// </exception>
     private async Task<int> GetIdEstatusGastoSinRespuestaAsync(string estatusDesc)
     {
         var estatus = await _db.CatEstatusGasto

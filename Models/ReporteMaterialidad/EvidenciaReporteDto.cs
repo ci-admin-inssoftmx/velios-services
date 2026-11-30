@@ -60,4 +60,15 @@ public class EvidenciaReporteDto
     /// URL de referencia para abrir la ubicación en Google Maps.
     /// </summary>
     public string? GoogleMapsUrl { get; set; }
+
+    /// <summary>
+    /// Número del punto/grupo del mapa de ruta al que pertenece la evidencia.
+    /// Null cuando la evidencia no está asociada a ningún punto.
+    /// </summary>
+    public int? PuntoOrden { get; set; }
+
+    /// <summary>
+    /// Etiqueta descriptiva del punto (dirección del grupo) o "Sin punto de ruta".
+    /// </summary>
+    public string? PuntoEtiqueta { get; set; }
 }

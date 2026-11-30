@@ -202,6 +202,8 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                 evidencia.DireccionFormateada = evidencia.Direccion;
         }
 
+        ReportePuntosEvidencia.Asignar(mapaRuta, evidencias);
+
         tarea.Evidencias = evidencias;
 
         var reporte = new ReporteMaterialidadDto
@@ -609,6 +611,9 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
 
                         column.Item().Text(tarea.EstatusNombre ?? "Avance")
                             .FontSize(10).SemiBold().FontColor("#6B7280");
+
+                        column.Item().Element(c =>
+                            ReportePuntosEvidencia.Render(c, evidencia));
 
                         column.Item().Row(row =>
                         {

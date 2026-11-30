@@ -1,0 +1,95 @@
+using QuestPDF.Fluent;
+using QuestPDF.Infrastructure;
+using velios.Api.Models.ReporteMaterialidad;
+
+namespace velios.Api.Services;
+
+/// <summary>
+/// Asigna a cada evidencia el punto/grupo del mapa de ruta al que pertenece
+/// y dibuja la etiqueta correspondiente en las páginas de evidencia.
+/// Compartido por el reporte preliminar y el reporte final.
+/// </summary>
+internal static class ReportePuntosEvidencia
+{
+    public const string SinPunto = "Sin punto de ruta";
+
+    private const int MaxCaracteresDireccion = 110;
+
+    /// <summary>
+    /// Marca <see cref="EvidenciaReporteDto.PuntoOrden"/> y
+    /// <see cref="EvidenciaReporteDto.PuntoEtiqueta"/> usando los puntos que ya
+    /// calculó el mapa de ruta. Las evidencias que no pertenecen a ningún punto
+    /// quedan etiquetadas como "Sin punto de ruta".
+    /// </summary>
+    public static void Asignar(MapaRutaReporteDto? mapa, IEnumerable<EvidenciaReporteDto> evidencias)
+    {
+        var lista = evidencias as IList<EvidenciaReporteDto> ?? evidencias.ToList();
+        var porId = lista.ToDictionary(e => e.EvidenciaId);
+
+        if (mapa is not null)
+        {
+            foreach (var punto in mapa.Puntos)
+            {
+                var delPunto = punto.EvidenciaIds
+                    .Where(porId.ContainsKey)
+                    .Select(id => porId[id])
+                    .ToList();
+
+                if (delPunto.Count == 0) continue;
+
+                var direccion = delPunto
+                    .Select(e => e.DireccionFormateada)
+                    .FirstOrDefault(d => !string.IsNullOrWhiteSpace(d))
+                    ?? delPunto.Select(e => e.Direccion).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d))
+                    ?? "Sin dirección registrada";
+
+                var etiqueta = ReporteLayout.Truncar(direccion, MaxCaracteresDireccion);
+
+                foreach (var evidencia in delPunto)
+                {
+                    evidencia.PuntoOrden = punto.Orden;
+                    evidencia.PuntoEtiqueta = etiqueta;
+                }
+            }
+        }
+
+        foreach (var evidencia in lista)
+        {
+            if (!evidencia.PuntoOrden.HasValue)
+                evidencia.PuntoEtiqueta = SinPunto;
+        }
+    }
+
+    /// <summary>Texto que se muestra en el badge de la página de evidencia.</summary>
+    public static string Texto(EvidenciaReporteDto evidencia)
+        => evidencia.PuntoOrden.HasValue
+            ? $"Punto {evidencia.PuntoOrden.Value} — {evidencia.PuntoEtiqueta}"
+            : (evidencia.PuntoEtiqueta ?? SinPunto);
+
+    /// <summary>
+    /// Dibuja el badge bajo el título "EVIDENCIA XX" usando la misma paleta
+    /// de las tarjetas del reporte.
+    /// </summary>
+    public static void Render(IContainer container, EvidenciaReporteDto evidencia)
+    {
+        var tienePunto = evidencia.PuntoOrden.HasValue;
+
+        container.Background("#F9FAFB")
+            .Border(1).BorderColor("#E5E7EB")
+            .CornerRadius(4)
+            .PaddingVertical(5).PaddingHorizontal(9)
+            .Row(row =>
+            {
+                row.AutoItem().AlignMiddle().Width(9).Height(11)
+                    .Image(IconosReporte.Pin(tienePunto ? "#F15A24" : "#9CA3AF"))
+                    .FitArea();
+
+                row.ConstantItem(6);
+
+                row.RelativeItem().AlignMiddle()
+                    .Text(Texto(evidencia))
+                    .FontSize(9).SemiBold()
+                    .FontColor(tienePunto ? "#24364D" : "#6B7280");
+            });
+    }
+}

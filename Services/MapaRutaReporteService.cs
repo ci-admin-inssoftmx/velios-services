@@ -9,6 +9,12 @@ public class PuntoLeyendaMapaDto
     public int Orden { get; set; }
     public DateTime Hora { get; set; }
     public int Cantidad { get; set; }
+
+    /// <summary>
+    /// Evidencias que forman parte de este punto. Permite que las páginas de
+    /// evidencia del reporte muestren el mismo número de punto que el mapa.
+    /// </summary>
+    public List<int> EvidenciaIds { get; set; } = new();
 }
 
 public class MapaRutaReporteDto
@@ -123,7 +129,8 @@ public class MapaRutaReporteService : IMapaRutaReporteService
             {
                 Orden = i + 1,
                 Hora = g.Evidencias.Min(e => e.DateCreated),
-                Cantidad = g.Cantidad
+                Cantidad = g.Cantidad,
+                EvidenciaIds = g.Evidencias.Select(e => e.EvidenciaId).ToList()
             }).ToList()
         };
     }
