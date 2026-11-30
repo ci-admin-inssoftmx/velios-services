@@ -77,9 +77,15 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
         tarea.DireccionCentroTrabajo = await _repository.ObtenerDireccionCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.TelefonoCentroTrabajo = await _repository.ObtenerTelefonoCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.NombreCentroTrabajo = await _repository.ObtenerNombreCentroTrabajoAsync(tarea.CentroTrabajoId);
-        tarea.EmailSupervisor =
-    await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
-    ?? cliente.Correo;
+        // El correo del supervisor debe ser el del supervisor asignado en la
+        // web de clientes (SupervisorId de la tarea). Solo si la tarea no lo
+        // tiene se conserva el respaldo anterior.
+        if (string.IsNullOrWhiteSpace(tarea.EmailSupervisor))
+        {
+            tarea.EmailSupervisor =
+                await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
+                ?? cliente.Correo;
+        }
 
         // Mapa de seguimiento de ruta (null si la tarea no tiene ruta). Si falla, el reporte sale sin esa página.
         MapaRutaReporteDto? mapaRuta = null;

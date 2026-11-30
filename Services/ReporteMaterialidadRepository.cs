@@ -88,6 +88,9 @@ public class ReporteMaterialidadRepository : IReporteMaterialidadRepository
                     ? ((supervisor.Nombre ?? "") + " " + (supervisor.ApellidoPaterno ?? "") + " " + (supervisor.ApellidoMaterno ?? "")).Trim()
                     : null,
 
+                // Correo del supervisor asignado a la tarea desde la web de clientes.
+                EmailSupervisor = supervisor != null ? supervisor.Correo : null,
+
                 FechaAsignacion = t.FechaAsignacion,
                 FechaProgramada = t.FechaProgramada,
                 FechaVencimiento = t.FechaVencimiento,
