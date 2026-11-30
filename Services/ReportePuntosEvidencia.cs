@@ -63,7 +63,7 @@ internal static class ReportePuntosEvidencia
     /// <summary>Texto que se muestra en el badge de la página de evidencia.</summary>
     public static string Texto(EvidenciaReporteDto evidencia)
         => evidencia.PuntoOrden.HasValue
-            ? $"Punto {evidencia.PuntoOrden.Value} — {evidencia.PuntoEtiqueta}"
+            ? $"Ubicación {evidencia.PuntoOrden.Value} — {evidencia.PuntoEtiqueta}"
             : (evidencia.PuntoEtiqueta ?? SinPunto);
 
     /// <summary>
@@ -95,7 +95,7 @@ internal static class ReportePuntosEvidencia
 
                     if (tienePunto)
                     {
-                        text.Span($"Punto {evidencia.PuntoOrden!.Value}")
+                        text.Span($"Ubicación {evidencia.PuntoOrden!.Value}")
                             .Bold().FontSize(9.5f).FontColor("#C2410C");
                         text.Span("  ·  ")
                             .FontSize(9).FontColor("#F15A24");
