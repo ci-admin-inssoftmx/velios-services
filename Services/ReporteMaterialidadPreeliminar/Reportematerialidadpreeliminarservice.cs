@@ -77,9 +77,15 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
         tarea.DireccionCentroTrabajo = await _repository.ObtenerDireccionCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.TelefonoCentroTrabajo = await _repository.ObtenerTelefonoCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.NombreCentroTrabajo = await _repository.ObtenerNombreCentroTrabajoAsync(tarea.CentroTrabajoId);
-        tarea.EmailSupervisor =
-    await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
-    ?? cliente.Correo;
+        // El correo del supervisor debe ser el del supervisor asignado en la
+        // web de clientes (SupervisorId de la tarea). Solo si la tarea no lo
+        // tiene se conserva el respaldo anterior.
+        if (string.IsNullOrWhiteSpace(tarea.EmailSupervisor))
+        {
+            tarea.EmailSupervisor =
+                await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
+                ?? cliente.Correo;
+        }
 
         // Mapa de seguimiento de ruta (null si la tarea no tiene ruta). Si falla, el reporte sale sin esa página.
         MapaRutaReporteDto? mapaRuta = null;
@@ -145,6 +151,8 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
             }
             finally { semaforo.Release(); }
         }));
+
+        ReportePuntosEvidencia.Asignar(mapaRuta, evidencias);
 
         tarea.Evidencias = evidencias;
 
@@ -443,7 +451,8 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
                     page.Header().Element(c =>
 CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                     page.Content().PaddingTop(10).Element(c =>
-                        PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, _documentoIconBytes, _carpetaIconBytes));
+                        PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, _documentoIconBytes, _carpetaIconBytes,
+                            tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
                     page.Footer().Element(c =>
                         CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
                 });
@@ -468,7 +477,7 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                     page.Header().Element(c =>
                         CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", (tarea.Titulo ?? "SIN TÍTULO").Replace("/", "").Trim()));
 
-                    page.Content().PaddingTop(10).PaddingLeft(48).Column(column =>
+                    page.Content().Section($"evidencia-{evidencia.EvidenciaId}").PaddingTop(10).PaddingLeft(48).Column(column =>
                     {
                         column.Spacing(6);
 
@@ -477,6 +486,9 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
 
                         column.Item().Text(tarea.EstatusNombre ?? "Avance")
                             .FontSize(10).SemiBold().FontColor("#6B7280");
+
+                        column.Item().Element(c =>
+                            ReportePuntosEvidencia.Render(c, evidencia));
 
                         column.Item().Row(row =>
                         {

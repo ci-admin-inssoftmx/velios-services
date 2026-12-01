@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using velios.Api.Data;
 using velios.Api.Models.Common;
+using velios.Api.Services.Storage;
 
 namespace velios.Api.Controllers.Tareas
 {
@@ -110,6 +111,12 @@ namespace velios.Api.Controllers.Tareas
                 using (var stream = new FileStream(filePath, FileMode.Create))
                 {
                     await file.CopyToAsync(stream);
+                }
+
+                // Deja lista la miniatura para el portal (solo imágenes).
+                if (extension.ToLowerInvariant() is ".jpg" or ".jpeg" or ".png")
+                {
+                    EvidenceThumbnailService.EnsureThumbnail(filePath);
                 }
 
                 var finalUrl = $"{baseUrl}/{taskCode}/{uniqueName}";

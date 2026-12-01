@@ -21,7 +21,8 @@ public static class PaginaMapaRutaReporte
         TareaReporteDto tarea,
         string direccionDisplay,
         byte[]? documentoIconBytes,
-        byte[]? carpetaIconBytes)
+        byte[]? carpetaIconBytes,
+        IReadOnlySet<int>? evidenciasDisponibles = null)
     {
         var fin = mapa.Finalizada && mapa.FechaFin.HasValue ? mapa.FechaFin.Value : DateTime.Now;
         var duracion = fin - mapa.FechaInicio;
@@ -192,7 +193,17 @@ public static class PaginaMapaRutaReporte
                                     if (i > 0)
                                         lista.Item().LineHorizontal(0.5f).LineColor("#EEF0F3");
 
-                                    lista.Item().PaddingVertical(4).Row(r =>
+                                    var fila = lista.Item().PaddingVertical(4);
+
+                                    // El renglón completo (número, "n evidencias" y hora)
+                                    // lleva a la página de la primera evidencia del punto.
+                                    if (evidenciasDisponibles is null ||
+                                        evidenciasDisponibles.Contains(p.PrimeraEvidenciaId))
+                                    {
+                                        fila = fila.SectionLink($"evidencia-{p.PrimeraEvidenciaId}");
+                                    }
+
+                                    fila.Row(r =>
                                     {
                                         r.ConstantItem(18).Height(18).Background("#F26A1B").CornerRadius(9)
                                             .AlignCenter().AlignMiddle()

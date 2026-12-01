@@ -79,6 +79,8 @@ public class TareaRutaRepository : ITareaRutaRepository
         SELECT EvidenciaId, Latitud, Longitud, DateCreated, UrlArchivo
         FROM tb_TareaEvidencias
         WHERE RutaId = @RutaId
+          AND Latitud IS NOT NULL
+          AND Longitud IS NOT NULL
         ORDER BY DateCreated ASC";
 
         using var conn = new SqlConnection(_connectionString);

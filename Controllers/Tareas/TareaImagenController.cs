@@ -1,7 +1,9 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using velios.Api.Data;
 using velios.Api.Models.Common;
+using velios.Api.Services.Storage;
 
 namespace velios.Api.Controllers.Tareas
 {
@@ -50,6 +52,13 @@ namespace velios.Api.Controllers.Tareas
                     await file.CopyToAsync(stream);
                 }
 
+                // La miniatura se genera al subir para que el portal no tenga que
+                // decodificar la foto completa la primera vez que la muestra.
+                if (Path.GetExtension(filePath).ToLowerInvariant() is ".jpg" or ".jpeg" or ".png")
+                {
+                    EvidenceThumbnailService.EnsureThumbnail(filePath);
+                }
+
                 var finalUrl = $"{baseUrl}/{taskCode}/{uniqueName}";
 
                 return Ok(new ApiResponse<object>
@@ -65,6 +74,58 @@ namespace velios.Api.Controllers.Tareas
             {
                 return BadRequest(new ApiResponse<object> { request_id = requestId, message = "Error", errors = new List<string> { ex.Message } });
             }
+        }
+
+        // =========================================================
+        // GET: Miniatura de una evidencia
+        // Genera (una sola vez) y sirve una versión reducida de la imagen.
+        // =========================================================
+        [HttpGet("thumb/{taskCode}/{fileName}")]
+        [AllowAnonymous]
+        public IActionResult GetThumbnail(string taskCode, string fileName)
+        {
+            try
+            {
+                if (!EsSegmentoSeguro(taskCode) || !EsSegmentoSeguro(fileName))
+                    return NotFound();
+
+                var extension = Path.GetExtension(fileName).ToLowerInvariant();
+                if (extension is not (".jpg" or ".jpeg" or ".png"))
+                    return NotFound();
+
+                var rootFull = Path.GetFullPath(GetRootPath());
+                var sourcePath = Path.GetFullPath(Path.Combine(rootFull, taskCode, fileName));
+
+                var prefix = rootFull.EndsWith(Path.DirectorySeparatorChar)
+                    ? rootFull
+                    : rootFull + Path.DirectorySeparatorChar;
+
+                if (!sourcePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return NotFound();
+
+                if (!System.IO.File.Exists(sourcePath))
+                    return NotFound();
+
+                var thumbPath = EvidenceThumbnailService.EnsureThumbnail(sourcePath);
+                if (thumbPath is null)
+                    return NotFound();
+
+                // El nombre del archivo es un GUID: la miniatura nunca cambia.
+                Response.Headers.CacheControl = "public,max-age=31536000,immutable";
+                return PhysicalFile(thumbPath, "image/jpeg");
+            }
+            catch
+            {
+                return NotFound();
+            }
+        }
+
+        private static bool EsSegmentoSeguro(string? segmento)
+        {
+            if (string.IsNullOrWhiteSpace(segmento) || segmento.Contains(".."))
+                return false;
+
+            return segmento.IndexOfAny(new[] { '/', '\\', ':', '*', '?', '"', '<', '>', '|' }) < 0;
         }
 
         // =========================================================

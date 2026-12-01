@@ -75,9 +75,15 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         tarea.DireccionCentroTrabajo = await _repository.ObtenerDireccionCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.TelefonoCentroTrabajo = await _repository.ObtenerTelefonoCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.NombreCentroTrabajo = await _repository.ObtenerNombreCentroTrabajoAsync(tarea.CentroTrabajoId);
-        tarea.EmailSupervisor =
-    await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
-    ?? cliente.Correo;
+        // El correo del supervisor debe ser el del supervisor asignado en la
+        // web de clientes (SupervisorId de la tarea). Solo si la tarea no lo
+        // tiene se conserva el respaldo anterior.
+        if (string.IsNullOrWhiteSpace(tarea.EmailSupervisor))
+        {
+            tarea.EmailSupervisor =
+                await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
+                ?? cliente.Correo;
+        }
 
         // Mapa de seguimiento de ruta (null si la tarea no tiene ruta). Si falla, el reporte sale sin esa página.
         MapaRutaReporteDto? mapaRuta = null;
@@ -201,6 +207,8 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
             if (string.IsNullOrWhiteSpace(evidencia.DireccionFormateada))
                 evidencia.DireccionFormateada = evidencia.Direccion;
         }
+
+        ReportePuntosEvidencia.Asignar(mapaRuta, evidencias);
 
         tarea.Evidencias = evidencias;
 
@@ -577,7 +585,8 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                         CrearHeader(c, logoBytes, "INFORME DE TAREA", "Seguimiento de Ruta"));
 
                     page.Content().PaddingTop(10).Element(c =>
-                        PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, documentoIconBytes, carpetaIconBytes));
+                        PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, documentoIconBytes, carpetaIconBytes,
+                            tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
 
                     page.Footer().Element(c =>
                         CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
@@ -600,7 +609,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                     page.Header().Element(c =>
                         CrearHeader(c, logoBytes, "INFORME DE TAREA", (tarea.Titulo ?? "SIN TÍTULO").Replace("/", "").Trim()));
 
-                    page.Content().PaddingTop(10).PaddingLeft(48).Column(column =>
+                    page.Content().Section($"evidencia-{evidencia.EvidenciaId}").PaddingTop(10).PaddingLeft(48).Column(column =>
                     {
                         column.Spacing(6);
 
@@ -609,6 +618,9 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
 
                         column.Item().Text(tarea.EstatusNombre ?? "Avance")
                             .FontSize(10).SemiBold().FontColor("#6B7280");
+
+                        column.Item().Element(c =>
+                            ReportePuntosEvidencia.Render(c, evidencia));
 
                         column.Item().Row(row =>
                         {
