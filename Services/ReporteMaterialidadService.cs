@@ -209,6 +209,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         }
 
         ReportePuntosEvidencia.Asignar(mapaRuta, evidencias);
+        ReportePuntosEvidencia.OrdenarParaReporte(evidencias);
 
         tarea.Evidencias = evidencias;
 
