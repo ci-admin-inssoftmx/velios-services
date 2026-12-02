@@ -177,9 +177,9 @@ public static class PaginaMapaRutaReporte
                     {
                         right.Item().Row(r =>
                         {
-                            r.RelativeItem().Text("EVIDENCIAS POR PUNTO").FontSize(6.5f).SemiBold()
+                            r.RelativeItem().Text("EVIDENCIAS POR UBICACIÓN").FontSize(6.5f).SemiBold()
                                 .LetterSpacing(0.06f).FontColor("#667489");
-                            r.AutoItem().Text($"{mapa.Puntos.Count} puntos · {mapa.FechaInicio:dd/MM/yyyy}")
+                            r.AutoItem().Text($"{mapa.Puntos.Count} ubicaciones · {mapa.FechaInicio:dd/MM/yyyy}")
                                 .FontSize(6.5f).FontColor("#667489");
                         });
 
@@ -212,7 +212,7 @@ public static class PaginaMapaRutaReporte
 
                                         r.RelativeItem().Column(c =>
                                         {
-                                            c.Item().Text($"Punto {p.Orden}").Bold().FontSize(8.5f).FontColor("#24364D");
+                                            c.Item().Text($"Ubicación {p.Orden}").Bold().FontSize(8.5f).FontColor("#24364D");
                                             c.Item().Row(inf =>
                                             {
                                                 inf.AutoItem().AlignMiddle().Width(7).Height(7)
@@ -239,7 +239,7 @@ public static class PaginaMapaRutaReporte
                             });
 
                         if (mapa.Puntos.Count > maxPuntos)
-                            right.Item().Text($"+ {mapa.Puntos.Count - maxPuntos} puntos más")
+                            right.Item().Text($"+ {mapa.Puntos.Count - maxPuntos} ubicaciones más")
                                 .FontSize(7).FontColor("#667489");
                     }
 

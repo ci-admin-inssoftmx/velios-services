@@ -11,7 +11,7 @@ namespace velios.Api.Services;
 /// </summary>
 internal static class ReportePuntosEvidencia
 {
-    public const string SinPunto = "Sin punto de ruta";
+    public const string SinPunto = "Sin ubicación de ruta";
 
     private const int MaxCaracteresDireccion = 95;
 
@@ -19,7 +19,7 @@ internal static class ReportePuntosEvidencia
     /// Marca <see cref="EvidenciaReporteDto.PuntoOrden"/> y
     /// <see cref="EvidenciaReporteDto.PuntoEtiqueta"/> usando los puntos que ya
     /// calculó el mapa de ruta. Las evidencias que no pertenecen a ningún punto
-    /// quedan etiquetadas como "Sin punto de ruta".
+    /// quedan etiquetadas como "Sin ubicación de ruta".
     /// </summary>
     public static void Asignar(MapaRutaReporteDto? mapa, IEnumerable<EvidenciaReporteDto> evidencias)
     {
