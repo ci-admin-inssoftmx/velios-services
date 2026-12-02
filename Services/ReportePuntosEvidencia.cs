@@ -60,6 +60,27 @@ internal static class ReportePuntosEvidencia
         }
     }
 
+    /// <summary>
+    /// Reordena las evidencias para el paginado del reporte. La fecha de captura
+    /// manda; cuando dos capturas comparten la misma marca de tiempo se usa el
+    /// orden de la ubicación (Ubicación 1, 2, 3...) y, por último, el Id, para
+    /// que el paginado siga la secuencia lógica del recorrido.
+    /// </summary>
+    public static void OrdenarParaReporte(IList<EvidenciaReporteDto> evidencias)
+    {
+        var ordenadas = evidencias
+            .OrderBy(e => e.DateCreated)
+            .ThenBy(e => e.PuntoOrden ?? int.MaxValue)
+            .ThenBy(e => e.EvidenciaId)
+            .ToList();
+
+        evidencias.Clear();
+        foreach (var evidencia in ordenadas)
+        {
+            evidencias.Add(evidencia);
+        }
+    }
+
     /// <summary>Texto que se muestra en el badge de la página de evidencia.</summary>
     public static string Texto(EvidenciaReporteDto evidencia)
         => evidencia.PuntoOrden.HasValue

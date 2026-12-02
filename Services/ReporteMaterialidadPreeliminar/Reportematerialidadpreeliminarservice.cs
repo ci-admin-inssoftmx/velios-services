@@ -153,6 +153,7 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
         }));
 
         ReportePuntosEvidencia.Asignar(mapaRuta, evidencias);
+        ReportePuntosEvidencia.OrdenarParaReporte(evidencias);
 
         tarea.Evidencias = evidencias;
 
