@@ -252,17 +252,23 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
             var lng = longitud.ToString(CultureInfo.InvariantCulture);
 
             var styles =
-                "&style=feature:water|color:0xA9CCE3" +
-                "&style=feature:landscape|color:0xEAF2FB" +
-                "&style=feature:road|color:0xFFFFFF" +
-                "&style=feature:road|element:geometry.stroke|color:0xC9D6E3" +
-                "&style=feature:poi|visibility:simplified" +
-                "&style=feature:poi|element:geometry|color:0xD6E4F0" +
-                "&style=feature:administrative|element:labels.text.fill|color:0x24364D";
+                "&style=feature:all|element:geometry|color:0xF0F4F9" +
+                "&style=feature:water|element:geometry|color:0xB5D5EF" +
+                "&style=feature:landscape.man_made|element:geometry|color:0xE2EAF3" +
+                "&style=feature:landscape.natural|element:geometry|color:0xEEF3F7" +
+                "&style=feature:poi|visibility:off" +
+                "&style=feature:road|element:geometry|color:0xFFFFFF" +
+                "&style=feature:road|element:geometry.stroke|color:0xCBD7E3" +
+                "&style=feature:road.highway|element:geometry|color:0xFFFFFF" +
+                "&style=feature:road.highway|element:geometry.stroke|color:0xD9B27A" +
+                "&style=feature:transit|visibility:off" +
+                "&style=feature:administrative|element:geometry.stroke|color:0xC3D1DF" +
+                "&style=feature:all|element:labels.text.fill|color:0x1F3550" +
+                "&style=feature:all|element:labels.text.stroke|color:0xFFFFFF";
 
             var mapaUrl =
                 $"https://maps.googleapis.com/maps/api/staticmap" +
-                $"?center={lat},{lng}&zoom=17&size=900x450&scale=2&maptype=roadmap" +
+                $"?center={lat},{lng}&zoom=14&size=640x388&scale=2&maptype=roadmap&language=es" +
                 styles +
                 $"&key={apiKey}";
 
@@ -637,20 +643,20 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                                                 layers.PrimaryLayer().Element(bg =>
                                                 {
                                                     if (evidencia.MapaBytes is not null && evidencia.MapaBytes.Length > 0)
-                                                        bg.Image(evidencia.MapaBytes, ImageScaling.FitArea);
+                                                        bg.Background(Colors.White).Image(evidencia.MapaBytes, ImageScaling.FitArea);
                                                     else
-                                                        bg.Background("#24364D").AlignCenter().AlignMiddle()
-                                                            .Text("Sin mapa").FontSize(8).FontColor(Colors.White);
+                                                        bg.Background("#F8FAFC").AlignCenter().AlignMiddle()
+                                                            .Text("Sin mapa").FontSize(8).FontColor("#24364D");
                                                 });
-                                                layers.Layer().Background("#7324364D");
+
+                                                // Marcador discreto sobre la coordenada exacta (centro del mapa).
                                                 layers.Layer().AlignCenter().AlignMiddle()
                                                     .Element(pin =>
                                                     {
-                                                        pin.Width(26).Height(26)
-                                                           .Background(Colors.White)
-                                                           .CornerRadius(13)
-                                                           .AlignCenter().AlignMiddle()
-                                                           .Text("📍").FontSize(13);
+                                                        pin.Width(10).Height(10)
+                                                           .Background("#F15A24")
+                                                           .Border(2).BorderColor(Colors.White)
+                                                           .CornerRadius(5);
                                                     });
                                             });
                                         });

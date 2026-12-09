@@ -141,7 +141,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
 
                 await Task.WhenAll(mapaT, geoT);
 
-                mapaCache[clave] = ReducirImagen(mapaT.Result, maxAncho: 400, calidad: 60);
+                mapaCache[clave] = ReducirImagen(mapaT.Result, maxAncho: 640, calidad: 80);
                 geoCache[clave] = geoT.Result;
             }
             finally
@@ -387,21 +387,23 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
             var lng = longitud.ToString(CultureInfo.InvariantCulture);
 
             var styles =
-                "&style=feature:all|element:geometry|color:0x1a2744" +
-                "&style=feature:all|element:labels.text.fill|color:0x8ec3b9" +
-                "&style=feature:all|element:labels.text.stroke|color:0x1a3646" +
-                "&style=feature:water|element:geometry|color:0x0e1626" +
-                "&style=feature:road|element:geometry|color:0x304a7d" +
-                "&style=feature:road|element:geometry.stroke|color:0x255763" +
-                "&style=feature:road.highway|element:geometry|color:0x2c6675" +
-                "&style=feature:poi|element:geometry|color:0x283d6a" +
-                "&style=feature:landscape|element:geometry|color:0x1d2c4d" +
-                "&style=feature:transit|element:geometry|color:0x2f3948" +
-                "&style=feature:administrative|element:geometry.stroke|color:0x4b6878";
+                "&style=feature:all|element:geometry|color:0xF0F4F9" +
+                "&style=feature:water|element:geometry|color:0xB5D5EF" +
+                "&style=feature:landscape.man_made|element:geometry|color:0xE2EAF3" +
+                "&style=feature:landscape.natural|element:geometry|color:0xEEF3F7" +
+                "&style=feature:poi|visibility:off" +
+                "&style=feature:road|element:geometry|color:0xFFFFFF" +
+                "&style=feature:road|element:geometry.stroke|color:0xCBD7E3" +
+                "&style=feature:road.highway|element:geometry|color:0xFFFFFF" +
+                "&style=feature:road.highway|element:geometry.stroke|color:0xD9B27A" +
+                "&style=feature:transit|visibility:off" +
+                "&style=feature:administrative|element:geometry.stroke|color:0xC3D1DF" +
+                "&style=feature:all|element:labels.text.fill|color:0x1F3550" +
+                "&style=feature:all|element:labels.text.stroke|color:0xFFFFFF";
 
             var mapaUrl =
                 $"https://maps.googleapis.com/maps/api/staticmap" +
-                $"?center={lat},{lng}&zoom=16&size=400x200&scale=1" +
+                $"?center={lat},{lng}&zoom=14&size=640x388&scale=2&maptype=roadmap&language=es" +
                 styles +
                 $"&key={apiKey}";
 
@@ -779,22 +781,20 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                                                 layers.PrimaryLayer().Element(bg =>
                                                 {
                                                     if (evidencia.MapaBytes is not null && evidencia.MapaBytes.Length > 0)
-                                                        bg.Background("#1a2744").Image(evidencia.MapaBytes, ImageScaling.FitWidth);
+                                                        bg.Background(Colors.White).Image(evidencia.MapaBytes, ImageScaling.FitArea);
                                                     else
-                                                        bg.Background("#1a2744").AlignCenter().AlignMiddle()
-                                                            .Text("Sin mapa").FontSize(8).FontColor(Colors.White);
+                                                        bg.Background("#F8FAFC").AlignCenter().AlignMiddle()
+                                                            .Text("Sin mapa").FontSize(8).FontColor("#24364D");
                                                 });
 
-                                                layers.Layer().Background("#7324364D");
-
+                                                // Marcador discreto sobre la coordenada exacta (centro del mapa).
                                                 layers.Layer().AlignCenter().AlignMiddle()
                                                     .Element(pin =>
                                                     {
-                                                        pin.Width(26).Height(26)
-                                                           .Background(Colors.White)
-                                                           .CornerRadius(13)
-                                                           .AlignCenter().AlignMiddle()
-                                                           .Text("📍").FontSize(13);
+                                                        pin.Width(10).Height(10)
+                                                           .Background("#F15A24")
+                                                           .Border(2).BorderColor(Colors.White)
+                                                           .CornerRadius(5);
                                                     });
                                             });
                                         });
