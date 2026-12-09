@@ -79,15 +79,14 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         tarea.DireccionCentroTrabajo = await _repository.ObtenerDireccionCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.TelefonoCentroTrabajo = await _repository.ObtenerTelefonoCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.NombreCentroTrabajo = await _repository.ObtenerNombreCentroTrabajoAsync(tarea.CentroTrabajoId);
-        // El correo del supervisor debe ser el del supervisor asignado en la
-        // web de clientes (SupervisorId de la tarea). Solo si la tarea no lo
-        // tiene se conserva el respaldo anterior.
+        // El bloque "Información general del cliente" debe mostrar el correo del
+        // supervisor del cliente (Nomclick, tb_Empleados); el supervisor de la tarea
+        // es del proveedor y no corresponde a este dato. Si el cliente no tiene
+        // supervisor con correo se usa el correo de contacto del cliente.
+        tarea.EmailSupervisor =
+            await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId);
         if (string.IsNullOrWhiteSpace(tarea.EmailSupervisor))
-        {
-            tarea.EmailSupervisor =
-                await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
-                ?? cliente.Correo;
-        }
+            tarea.EmailSupervisor = cliente.Correo;
 
         // Mapa de seguimiento de ruta (null si la tarea no tiene ruta). Si falla, el reporte sale sin esa página.
         MapaRutaReporteDto? mapaRuta = null;

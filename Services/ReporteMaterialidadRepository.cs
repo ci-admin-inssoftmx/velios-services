@@ -88,8 +88,9 @@ public class ReporteMaterialidadRepository : IReporteMaterialidadRepository
                     ? ((supervisor.Nombre ?? "") + " " + (supervisor.ApellidoPaterno ?? "") + " " + (supervisor.ApellidoMaterno ?? "")).Trim()
                     : null,
 
-                // Correo del supervisor asignado a la tarea desde la web de clientes.
-                EmailSupervisor = supervisor != null ? supervisor.Correo : null,
+                // El correo del supervisor de la tarea pertenece al proveedor, por lo
+                // que no debe mostrarse en "Información general del cliente". El correo
+                // del supervisor del cliente se resuelve en el servicio contra Nomclick.
 
                 FechaAsignacion = t.FechaAsignacion,
                 FechaProgramada = t.FechaProgramada,
@@ -112,25 +113,39 @@ public class ReporteMaterialidadRepository : IReporteMaterialidadRepository
     }
     public async Task<string?> ObtenerEmailSupervisorClienteAsync(int clienteId, int? centroTrabajoId)
     {
-        if (!centroTrabajoId.HasValue) return null;
-
         try
         {
-            var centro = centroTrabajoId.Value.ToString();
+            // Se busca primero al empleado del cliente con puesto de Supervisor y,
+            // si el cliente no tiene uno, se usan puestos de mando (Coordinador,
+            // Gerente, Subdirector, Director). Si la tarea tiene centro de trabajo,
+            // se prioriza a quien lo tiene asignado en su segmentación.
+            var ordenCentro = centroTrabajoId.HasValue
+                ? $@"CASE WHEN ',' + REPLACE(ISNULL(s.IdLugarTrabajo, ''), ' ', '') + ',' LIKE '%,{centroTrabajoId.Value},%'
+                     THEN 0 ELSE 1 END,"
+                : string.Empty;
 
             return await _nomclickContext.Database
-                .SqlQuery<string>($@"
+                .SqlQueryRaw<string>($@"
                 SELECT TOP 1 dbo.decryptValue(e.EMail) AS Value
                 FROM dbo.tb_Empleados e
                 JOIN dbo.tb_CatNivelPuesto n
                      ON n.IdCatNivelPuesto = e.IdCatNivelPuesto
-                JOIN dbo.tb_SegmentacionOrganizacionalEmpleado s
+                LEFT JOIN dbo.tb_SegmentacionOrganizacionalEmpleado s
                      ON s.IdEmpleado = e.IdEmpleado
                 WHERE e.IdEmpresa = {clienteId}
-                  AND n.DescCatNivelPuesto = 'Supervisor'
+                  AND n.DescCatNivelPuesto IN
+                      ('Supervisor', 'Coordinador', 'Gerente', 'Subdirector', 'Director')
                   AND (e.FechaBajaEmpresa IS NULL OR e.FechaBajaEmpresa > GETDATE())
-                                ORDER BY CASE WHEN ',' + REPLACE(s.IdLugarTrabajo, ' ', '') + ',' LIKE '%,' + {centro} + ',%'
-                              THEN 0 ELSE 1 END,
+                  AND dbo.decryptValue(e.EMail) IS NOT NULL
+                  AND LTRIM(RTRIM(dbo.decryptValue(e.EMail))) <> ''
+                ORDER BY CASE n.DescCatNivelPuesto
+                           WHEN 'Supervisor' THEN 0
+                           WHEN 'Coordinador' THEN 1
+                           WHEN 'Gerente' THEN 2
+                           WHEN 'Subdirector' THEN 3
+                           ELSE 4
+                         END,
+                         {ordenCentro}
                          e.IdEmpleado")
                 .FirstOrDefaultAsync();
         }
