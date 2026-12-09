@@ -387,19 +387,19 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
             var lng = longitud.ToString(CultureInfo.InvariantCulture);
 
             var styles =
-                "&style=feature:all|element:geometry|color:0xF0F4F9" +
-                "&style=feature:water|element:geometry|color:0xB5D5EF" +
-                "&style=feature:landscape.man_made|element:geometry|color:0xE2EAF3" +
-                "&style=feature:landscape.natural|element:geometry|color:0xEEF3F7" +
+                "&style=feature:all|element:geometry|color:0x1A2744" +
+                "&style=feature:water|element:geometry|color:0x0E1B33" +
+                "&style=feature:landscape.man_made|element:geometry|color:0x24365C" +
+                "&style=feature:landscape.natural|element:geometry|color:0x1A2744" +
                 "&style=feature:poi|visibility:off" +
-                "&style=feature:road|element:geometry|color:0xFFFFFF" +
-                "&style=feature:road|element:geometry.stroke|color:0xCBD7E3" +
-                "&style=feature:road.highway|element:geometry|color:0xFFFFFF" +
-                "&style=feature:road.highway|element:geometry.stroke|color:0xD9B27A" +
+                "&style=feature:road|element:geometry|color:0x3F5F92" +
+                "&style=feature:road|element:geometry.stroke|color:0x5B7CAE" +
+                "&style=feature:road.highway|element:geometry|color:0x4E7DB8" +
+                "&style=feature:road.highway|element:geometry.stroke|color:0x88AEDC" +
                 "&style=feature:transit|visibility:off" +
-                "&style=feature:administrative|element:geometry.stroke|color:0xC3D1DF" +
-                "&style=feature:all|element:labels.text.fill|color:0x1F3550" +
-                "&style=feature:all|element:labels.text.stroke|color:0xFFFFFF";
+                "&style=feature:administrative|element:geometry.stroke|color:0x3E5A85" +
+                "&style=feature:all|element:labels.text.fill|color:0xD7E7F5" +
+                "&style=feature:all|element:labels.text.stroke|color:0x0A1526";
 
             var mapaUrl =
                 $"https://maps.googleapis.com/maps/api/staticmap" +
@@ -783,8 +783,8 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                                                     if (evidencia.MapaBytes is not null && evidencia.MapaBytes.Length > 0)
                                                         bg.Background(Colors.White).Image(evidencia.MapaBytes, ImageScaling.FitArea);
                                                     else
-                                                        bg.Background("#F8FAFC").AlignCenter().AlignMiddle()
-                                                            .Text("Sin mapa").FontSize(8).FontColor("#24364D");
+                                                        bg.Background("#1A2744").AlignCenter().AlignMiddle()
+                                                            .Text("Sin mapa").FontSize(8).FontColor("#D7E7F5");
                                                 });
 
                                                 // Marcador discreto sobre la coordenada exacta (centro del mapa).
