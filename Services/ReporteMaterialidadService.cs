@@ -1136,48 +1136,44 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                 var excedido = diferencia < 0;
 
                 var mPres = ReporteLayout.Ajustar(presupuesto > 0 ? $"${presupuesto:N2} {tarea.Moneda}" : "N/A", 30, 12, 8, 16);
+                var mEjec = ReporteLayout.Ajustar(presupuesto > 0 ? $"${ejecutado:N2} {tarea.Moneda}" : "N/A", 30, 11, 8, 14);
                 var mDif = ReporteLayout.Ajustar(presupuesto > 0 ? $"${Math.Abs(diferencia):N2} {tarea.Moneda}" : "N/A", 30, 11, 8, 14);
 
                 right.Item().PaddingTop(4).Background("#24364D").CornerRadius(6).Padding(12).Column(c =>
                 {
-                    // PRESUPUESTO
+                    // PRESUPUESTO ORIGINAL: monto asignado originalmente a la tarea
                     c.Item().AlignCenter().Text("PRESUPUESTO")
                         .FontSize(8.5f).FontColor(Colors.White).SemiBold();
+                    c.Item().AlignCenter().Text("ORIGINAL")
+                        .FontSize(8).FontColor(Colors.White).SemiBold();
                     c.Item().AlignCenter().Text(mPres.Texto)
                         .Bold().FontSize(mPres.Size).FontColor(Colors.White);
 
-                    // ORIGINAL
-                    c.Item().PaddingTop(3).AlignCenter().Text("ORIGINAL")
-                        .FontSize(8).FontColor(Colors.White).SemiBold();
-                    c.Item().AlignCenter().Text("N/A")
-                        .Bold().FontSize(11).FontColor(Colors.White);
-
-                    // EJECUTADO
+                    // EJECUTADO: monto ejercido
                     c.Item().PaddingTop(3).AlignCenter().Text("EJECUTADO")
                         .FontSize(8).FontColor(Colors.White).SemiBold();
+                    c.Item().AlignCenter().Text(mEjec.Texto)
+                        .Bold().FontSize(mEjec.Size).FontColor(Colors.White);
 
-                    // FILA DEL RESULTADO Y SU INDICADOR
-                    c.Item().PaddingTop(2).Row(r =>
+                    // DISPONIBLE / EXCEDIDO: etiqueta con indicador y monto centrado
+                    c.Item().PaddingTop(3).Row(r =>
                     {
                         r.RelativeItem().AlignCenter().Row(inner =>
                         {
-                            inner.ConstantItem(12).AlignMiddle().AlignCenter()
+                            inner.AutoItem().AlignMiddle()
                                 .Width(8).Height(8)
                                 .Background(excedido ? "#EF4444" : "#22C55E")
                                 .CornerRadius(4);
 
                             inner.ConstantItem(4);
 
-                            inner.RelativeItem().AlignMiddle()
-                                .Text(mDif.Texto)
-                                .Bold().FontSize(mDif.Size).FontColor(Colors.White);
+                            inner.AutoItem().AlignMiddle()
+                                .Text(excedido ? "EXCEDIDO" : "DISPONIBLE")
+                                .FontSize(8).FontColor(Colors.White).SemiBold();
                         });
                     });
-
-                    // DISPONIBLE / EXCEDIDO (etiqueta inferior)
-                    c.Item().PaddingTop(1).AlignCenter()
-                        .Text(excedido ? "EXCEDIDO" : "DISPONIBLE")
-                        .FontSize(8).FontColor(Colors.White).SemiBold();
+                    c.Item().PaddingTop(1).AlignCenter().Text(mDif.Texto)
+                        .Bold().FontSize(mDif.Size).FontColor(Colors.White);
                 });
 
                 right.Item().PaddingTop(4).Column(suc =>
