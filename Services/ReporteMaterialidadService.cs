@@ -566,7 +566,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                         logoProveedorBytes)); // Pasa correctamente la variable del logo
 
                 page.Footer().Element(c =>
-                    CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                    CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
             });
             // =========================================================
             // PÁGINA 2: SEGUIMIENTO DE RUTA (solo si la tarea tiene ruta)
@@ -590,7 +590,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                             tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
 
                     page.Footer().Element(c =>
-                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
                 });
             }
 
@@ -805,7 +805,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                     });
 
                     page.Footer().Element(c =>
-                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
                 });
             }
         });
@@ -1260,14 +1260,15 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         IContainer container,
         string clienteDisplay,
         string direccionDisplay,
-        string nombreProyecto,
+        string nombreCentroTrabajo,
+        string nombrePlanTrabajo,
         byte[]? logoBytes,
         byte[]? qrBytes,
         byte[]? logoProveedorBytes,
         byte[]? carpetaIconBytes)
     {
-        var nomGrande = ReporteLayout.Ajustar(nombreProyecto, 45, 11, 8, 26);
-        var nomChico = ReporteLayout.Ajustar(nombreProyecto, 45, 9, 7, 26);
+        var nomGrande = ReporteLayout.Ajustar(nombreCentroTrabajo, 45, 11, 8, 26);
+        var nomChico = ReporteLayout.Ajustar(nombrePlanTrabajo, 45, 9, 7, 26);
         var dirFooter = ReporteLayout.Ajustar(direccionDisplay, 160, 8, 7, 90);
 
         container.PaddingLeft(28).Column(column =>
