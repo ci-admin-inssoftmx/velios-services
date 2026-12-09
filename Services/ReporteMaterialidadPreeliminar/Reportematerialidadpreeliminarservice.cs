@@ -432,7 +432,7 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
                     CrearContenidoPrincipalConSidebar(c, reporte, clienteDisplay, direccionDisplay, _logoBytes, archivosTarea, _pdfIconBytes, _personaIconBytes, _documentoIconBytes, _carpetaIconBytes));
 
                 page.Footer().Element(c =>
-                    CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
+                    CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
             });
 
             // =========================================================
@@ -455,7 +455,7 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                         PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, _documentoIconBytes, _carpetaIconBytes,
                             tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
                     page.Footer().Element(c =>
-                        CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
+                        CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
                 });
             }
 
@@ -660,7 +660,7 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                     });
 
                     page.Footer().Element(c =>
-                        CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
+                        CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
                 });
             }
         });
@@ -1079,13 +1079,14 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
     private static void CrearFooter(
         IContainer container,
         string direccionDisplay,
-        string nombreProyecto,
+        string nombreCentroTrabajo,
+        string nombrePlanTrabajo,
         byte[]? logoBytes,
         byte[]? logoProveedorBytes,
         byte[]? carpetaIconBytes)
     {
-        var nomGrande = ReporteLayout.Ajustar(nombreProyecto, 45, 11, 8, 26);
-        var nomChico = ReporteLayout.Ajustar(nombreProyecto, 45, 9, 7, 26);
+        var nomGrande = ReporteLayout.Ajustar(nombreCentroTrabajo, 45, 11, 8, 26);
+        var nomChico = ReporteLayout.Ajustar(nombrePlanTrabajo, 45, 9, 7, 26);
         var dirFooter = ReporteLayout.Ajustar(direccionDisplay, 160, 8, 7, 90);
         container.PaddingLeft(28).Column(column =>
         {
