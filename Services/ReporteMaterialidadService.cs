@@ -72,6 +72,10 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         var cliente = await _repository.ObtenerClienteAsync(tarea.ClienteId)
             ?? throw new InvalidOperationException($"No se encontró el cliente.");
 
+        // Logotipo del cliente (tb_Empresas.PathLogo en Nomclick) para el pie del informe.
+        var logoClienteBytes = ValidarImagenLogo(
+            await _repository.ObtenerLogoClienteAsync(tarea.ClienteId));
+
         tarea.DireccionCentroTrabajo = await _repository.ObtenerDireccionCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.TelefonoCentroTrabajo = await _repository.ObtenerTelefonoCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.NombreCentroTrabajo = await _repository.ObtenerNombreCentroTrabajoAsync(tarea.CentroTrabajoId);
@@ -235,7 +239,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
             catch { qrBytes = null; }
         }
 
-        return ConstruirPdf(reporte, qrBytes, logoProveedorTask.Result, archivosTareaTask.Result, mapaRuta);
+        return ConstruirPdf(reporte, qrBytes, logoProveedorTask.Result, logoClienteBytes, archivosTareaTask.Result, mapaRuta);
     }
 
     private async Task<List<ArchivoAdjunto>> DescargarArchivosTareaAsync(string? imageUrlCsv, SemaphoreSlim semaforo)
@@ -278,6 +282,27 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
 
         archivosTarea.AddRange(await Task.WhenAll(tareasAdjuntos));
         return archivosTarea;
+    }
+
+    /// <summary>
+    /// Valida que los bytes recibidos correspondan a una imagen que QuestPDF pueda dibujar.
+    /// Si el logotipo almacenado está vacío o corrupto se devuelve null para no romper el PDF.
+    /// </summary>
+    private static byte[]? ValidarImagenLogo(byte[]? bytes)
+    {
+        if (bytes == null || bytes.Length == 0) return null;
+
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            using var bitmap = SKBitmap.Decode(stream);
+            return bitmap == null ? null : bytes;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[ReporteMaterialidad] Logo del cliente inválido: {ex.Message}");
+            return null;
+        }
     }
 
     private static byte[]? ReducirImagen(byte[]? bytesOriginales, int maxAncho = 900, int calidad = 70)
@@ -514,7 +539,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         return texto.Length <= maxCaracteres ? texto : texto.Substring(0, maxCaracteres).TrimEnd() + "...";
     }
 
-    private byte[] ConstruirPdf(ReporteMaterialidadDto reporte, byte[]? qrBytes, byte[]? logoProveedorBytes, List<ArchivoAdjunto> archivosTarea, MapaRutaReporteDto? mapaRuta)
+    private byte[] ConstruirPdf(ReporteMaterialidadDto reporte, byte[]? qrBytes, byte[]? logoProveedorBytes, byte[]? logoClienteBytes, List<ArchivoAdjunto> archivosTarea, MapaRutaReporteDto? mapaRuta)
     {
         var tarea = reporte.Tarea;
         var cliente = reporte.Cliente;
@@ -566,7 +591,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                         logoProveedorBytes)); // Pasa correctamente la variable del logo
 
                 page.Footer().Element(c =>
-                    CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                    CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, logoClienteBytes, qrBytes, carpetaIconBytes));
             });
             // =========================================================
             // PÁGINA 2: SEGUIMIENTO DE RUTA (solo si la tarea tiene ruta)
@@ -590,7 +615,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                             tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
 
                     page.Footer().Element(c =>
-                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, logoClienteBytes, qrBytes, carpetaIconBytes));
                 });
             }
 
@@ -805,7 +830,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                     });
 
                     page.Footer().Element(c =>
-                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, logoClienteBytes, qrBytes, carpetaIconBytes));
                 });
             }
         });
@@ -1263,8 +1288,8 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         string nombreCentroTrabajo,
         string nombrePlanTrabajo,
         byte[]? logoBytes,
+        byte[]? logoClienteBytes,
         byte[]? qrBytes,
-        byte[]? logoProveedorBytes,
         byte[]? carpetaIconBytes)
     {
         var nomGrande = ReporteLayout.Ajustar(nombreCentroTrabajo, 45, 11, 8, 26);
@@ -1306,9 +1331,9 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
 
                     r.RelativeItem().AlignCenter().Row(logoRow =>
                     {
-                        if (logoProveedorBytes is not null && logoProveedorBytes.Length > 0)
+                        if (logoClienteBytes is not null && logoClienteBytes.Length > 0)
                             logoRow.ConstantItem(55).Height(30).AlignCenter().AlignMiddle()
-                                .Element(img => img.Image(logoProveedorBytes, ImageScaling.FitArea));
+                                .Element(img => img.Image(logoClienteBytes, ImageScaling.FitArea));
                         else if (logoBytes is not null && logoBytes.Length > 0)
                             logoRow.ConstantItem(55).Height(30).AlignCenter().AlignMiddle()
                                 .Element(img => img.Image(logoBytes, ImageScaling.FitArea));

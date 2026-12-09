@@ -16,5 +16,6 @@ public interface IReporteMaterialidadRepository
     Task<string?> ObtenerNombreProveedorAsync(int? proveedorId);
     Task<string?> ObtenerEmailSupervisorClienteAsync(int clienteId, int? centroTrabajoId);
     Task<ClienteReporteDto?> ObtenerClienteAsync(int clienteId);
+    Task<byte[]?> ObtenerLogoClienteAsync(int clienteId);
     Task<List<EvidenciaReporteDto>> ObtenerEvidenciasPorTareaAsync(int tareaId);
 }

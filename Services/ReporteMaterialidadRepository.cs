@@ -195,6 +195,36 @@ public class ReporteMaterialidadRepository : IReporteMaterialidadRepository
     }
 
     /// <summary>
+    /// Obtiene el logotipo del cliente desde la base de Nomclick.
+    /// El identificador del cliente en Velios corresponde a IdEmpresa.
+    /// </summary>
+    public async Task<byte[]?> ObtenerLogoClienteAsync(int clienteId)
+    {
+        try
+        {
+            const string sql = @"
+                SELECT TOP 1 PathLogo
+                FROM dbo.tb_Empresas
+                WHERE IdEmpresa = @clienteId";
+
+            await using var connection = new SqlConnection(
+                _nomclickContext.Database.GetConnectionString());
+            await using var command = new SqlCommand(sql, connection);
+            command.Parameters.AddWithValue("@clienteId", clienteId);
+            await connection.OpenAsync();
+
+            var result = await command.ExecuteScalarAsync();
+            return result is byte[] bytes && bytes.Length > 0 ? bytes : null;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"[ReporteMaterialidad] No se pudo obtener el logo del cliente {clienteId}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Obtiene las evidencias asociadas a una tarea.
     /// </summary>
     public async Task<List<EvidenciaReporteDto>> ObtenerEvidenciasPorTareaAsync(int tareaId)
