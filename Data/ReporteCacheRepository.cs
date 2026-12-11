@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Dapper;
 using Microsoft.Data.SqlClient;
@@ -32,6 +34,34 @@ namespace velios.Api.Data
 
             using var conn = new SqlConnection(_connectionString);
             return await conn.QueryFirstOrDefaultAsync<ReporteCacheEntity>(sql, new { ClaveHash = claveHash });
+        }
+
+        public async Task<List<ReporteCacheEntity>> ObtenerVigentesPorClaves(IEnumerable<string> clavesHash)
+        {
+            var claves = (clavesHash ?? Enumerable.Empty<string>())
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Distinct()
+                .ToArray();
+
+            if (claves.Length == 0)
+            {
+                return new List<ReporteCacheEntity>();
+            }
+
+            const string sql = @"
+                SELECT *
+                FROM (
+                    SELECT *,
+                           ROW_NUMBER() OVER (PARTITION BY ClaveHash ORDER BY FechaSolicitud DESC) AS rn
+                    FROM tb_ReporteCache
+                    WHERE ClaveHash IN @Claves
+                      AND Estado IN ('Procesando','Completado')
+                ) t
+                WHERE rn = 1";
+
+            using var conn = new SqlConnection(_connectionString);
+            var result = await conn.QueryAsync<ReporteCacheEntity>(sql, new { Claves = claves });
+            return result.ToList();
         }
 
         public async Task<ReporteCacheEntity> ObtenerPorJobId(string jobId)

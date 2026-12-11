@@ -1,6 +1,8 @@
 ﻿using Hangfire;
 using Microsoft.AspNetCore.Mvc;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using velios.Api.Data;
@@ -166,6 +168,56 @@ public class ReporteMaterialidadController : ControllerBase
             filtroDistintoCambia = hash1 != hash3
         });
     }
+    /// <summary>
+    /// Devuelve en una sola llamada si el reporte final está listo para varias tareas.
+    /// Evita que el portal dispare una petición HTTP por cada tarea del listado.
+    /// </summary>
+    [HttpPost("estados")]
+    public async Task<IActionResult> Estados([FromBody] List<int> tareaIds)
+    {
+        if (tareaIds == null || tareaIds.Count == 0)
+        {
+            return Ok(new Dictionary<int, bool>());
+        }
+
+        var ids = tareaIds
+            .Where(id => id > 0)
+            .Distinct()
+            .Take(500)
+            .ToList();
+
+        if (ids.Count == 0)
+        {
+            return Ok(new Dictionary<int, bool>());
+        }
+
+        var clavePorTarea = new Dictionary<int, string>(ids.Count);
+        foreach (var id in ids)
+        {
+            clavePorTarea[id] = ReporteCacheKeyBuilder.Calcular(
+                "MaterialidadTarea", new { tareaId = id }, proveedorId: null, clienteId: null);
+        }
+
+        var vigentes = await _reporteCacheRepository.ObtenerVigentesPorClaves(clavePorTarea.Values);
+        var porClave = vigentes
+            .GroupBy(v => v.ClaveHash)
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var ahora = DateTime.UtcNow;
+        var resultado = new Dictionary<int, bool>(clavePorTarea.Count);
+
+        foreach (var (id, clave) in clavePorTarea)
+        {
+            var existe = porClave.TryGetValue(clave, out var existente)
+                && existente.Estado == ReporteCacheEstados.Completado
+                && (existente.FechaExpiracion == null || existente.FechaExpiracion > ahora);
+
+            resultado[id] = existe;
+        }
+
+        return Ok(resultado);
+    }
+
     [HttpGet("tarea/{tareaId}/estado")]
     public async Task<IActionResult> Estado(int tareaId)
     {

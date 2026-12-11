@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using velios.Api.Data;
@@ -29,20 +30,25 @@ namespace velios.Api.Controllers;
 [Authorize]
 public class TareasController : ControllerBase
 {
+    private static readonly TimeSpan CacheCatalogosTtl = TimeSpan.FromMinutes(5);
+
     private readonly AppDbContext _db;
     private readonly ILogger<TareasController> _logger;
     private readonly ITareaRutaRepository _tareaRutaRepository;
+    private readonly IMemoryCache _cache;
     private readonly string? _nomClickConnectionString;
 
     public TareasController(
         AppDbContext db,
         ILogger<TareasController> logger,
         ITareaRutaRepository tareaRutaRepository,
+        IMemoryCache cache,
         IConfiguration configuration)
     {
         _db = db;
         _logger = logger;
         _tareaRutaRepository = tareaRutaRepository;
+        _cache = cache;
         _nomClickConnectionString = configuration.GetConnectionString("nomclickConnection");
     }
 
@@ -402,45 +408,17 @@ public class TareasController : ControllerBase
                 })
                 .FirstOrDefaultAsync();
 
+            // NomClick usa su propia conexión, por lo que se puede consultar en
+            // paralelo con las consultas de EF (que comparten un solo DbContext).
+            var observacionAccionTask = ObtenerObservacionAccionAsync(tarea.Tarea.TareaId);
+
             var observacionesApp = await _db.TareaObservaciones.AsNoTracking()
                 .Where(x => x.TareaId == tarea.Tarea.TareaId && !string.IsNullOrWhiteSpace(x.Observacion))
                 .OrderByDescending(x => x.ObservacionId)
                 .Select(x => x.Observacion.Trim())
                 .ToListAsync();
 
-            string? observacionAccion = null;
-            if (!string.IsNullOrWhiteSpace(_nomClickConnectionString))
-            {
-                try
-                {
-                    await using var conn = new Microsoft.Data.SqlClient.SqlConnection(_nomClickConnectionString);
-                    await conn.OpenAsync();
-
-                    await using var cmd = conn.CreateCommand();
-                    var p = cmd.CreateParameter();
-                    p.ParameterName = "@idRegistro";
-                    p.Value = tarea.Tarea.TareaId;
-                    cmd.Parameters.Add(p);
-
-                    cmd.CommandText = @"
-                        SELECT TOP 1 LTRIM(RTRIM(Observaciones)) AS Observaciones
-                        FROM [dbo].[tb_Acciones]
-                        WHERE idRegistro = @idRegistro
-                          AND Observaciones IS NOT NULL
-                          AND LTRIM(RTRIM(Observaciones)) <> ''";
-
-                    var result = await cmd.ExecuteScalarAsync();
-                    var texto = result?.ToString()?.Trim();
-                    if (!string.IsNullOrWhiteSpace(texto))
-                    {
-                        observacionAccion = texto;
-                    }
-                }
-                catch (Exception exAcciones)
-                {
-                    _logger.LogWarning(exAcciones, "No se pudo consultar observación de tb_Acciones para TareaId {TareaId} en Get.", tarea.Tarea.TareaId);
-                }
-            }
+            var observacionAccion = await observacionAccionTask;
 
             var observaciones = new List<string>();
             if (!string.IsNullOrWhiteSpace(observacionAccion))
@@ -553,7 +531,62 @@ public class TareasController : ControllerBase
                 })
                 .ToListAsync();
 
-            var ultimaRuta = await _tareaRutaRepository.ObtenerUltimaRutaPorTareaAsync(tarea.Tarea.TareaId);
+            // Una sola consulta trae todas las rutas de la tarea (normalmente 0-2)
+            // en lugar de dos viajes separados para "última" y "activa".
+            var rutasTarea = await _tareaRutaRepository.ObtenerRutasPorTareaAsync(tarea.Tarea.TareaId);
+            var ultimaRuta = rutasTarea.Count > 0 ? rutasTarea[^1] : null;
+            var tieneRutaActiva = rutasTarea.Any(r => r.Estado == EstadoRuta.Activa);
+
+            // Trabajador y supervisor salen de la misma tabla: una sola consulta
+            // para ambos en lugar de dos viajes a la base de datos.
+            var idsPersonas = new List<long>();
+            if (tarea.Tarea.TrabajadorId.HasValue) idsPersonas.Add(tarea.Tarea.TrabajadorId.Value);
+            if (tarea.Tarea.SupervisorId.HasValue) idsPersonas.Add(tarea.Tarea.SupervisorId.Value);
+
+            object? trabajador = null;
+            object? supervisor = null;
+
+            if (idsPersonas.Count > 0)
+            {
+                var personas = await _db.ProveedorTrabajadores.AsNoTracking()
+                    .Where(x => idsPersonas.Contains(x.TrabajadorId) && !x.IsDeleted)
+                    .Select(x => new
+                    {
+                        x.TrabajadorId,
+                        x.Nombre,
+                        x.ApellidoPaterno,
+                        x.TipoDeMiembro,
+                        x.Telefono
+                    })
+                    .ToListAsync();
+
+                if (tarea.Tarea.TrabajadorId != null)
+                {
+                    trabajador = personas
+                        .Where(p => p.TrabajadorId == tarea.Tarea.TrabajadorId)
+                        .Select(p => new
+                        {
+                            trabajadorId = p.TrabajadorId,
+                            nombre = $"{p.Nombre} {p.ApellidoPaterno}".Trim(),
+                            tipoDeMiembro = p.TipoDeMiembro,
+                            telefono = p.Telefono
+                        }).FirstOrDefault();
+                }
+
+                if (tarea.Tarea.SupervisorId != null)
+                {
+                    supervisor = personas
+                        .Where(p => p.TrabajadorId == tarea.Tarea.SupervisorId)
+                        .Select(p => new
+                        {
+                            supervisorId = p.TrabajadorId,
+                            nombre = $"{p.Nombre} {p.ApellidoPaterno}".Trim(),
+                            tipoDeMiembro = p.TipoDeMiembro,
+                            telefono = p.Telefono
+                        }).FirstOrDefault();
+                }
+            }
+
             return Ok(new
             {
                 tareaId = tarea.Tarea.TareaId,
@@ -569,30 +602,14 @@ public class TareasController : ControllerBase
                 seguimientoRuta = new
                 {
                     activo = tarea.Tarea.SeguimientoRutaActivo,
-                    rutaActiva = await _tareaRutaRepository.ObtenerRutaActivaAsync(tarea.Tarea.TareaId) != null,
+                    rutaActiva = tieneRutaActiva,
                     ultimaRutaId = ultimaRuta?.Id
                 },
                 createdAt = tarea.Tarea.DateCreated,
                 updatedAt = tarea.Tarea.DateModified,
                 client = new { name = tarea.Cliente.RazonSocial ?? tarea.Cliente.NombreComercial ?? "SIN NOMBRE" },
-                trabajador = tarea.Tarea.TrabajadorId == null ? null : await _db.ProveedorTrabajadores.AsNoTracking()
-                    .Where(x => x.TrabajadorId == tarea.Tarea.TrabajadorId && !x.IsDeleted)
-                    .Select(x => new
-                    {
-                        trabajadorId = x.TrabajadorId,
-                        nombre = $"{x.Nombre} {x.ApellidoPaterno}".Trim(),
-                        tipoDeMiembro = x.TipoDeMiembro,
-                        telefono = x.Telefono
-                    }).FirstOrDefaultAsync(),
-                supervisor = tarea.Tarea.SupervisorId == null ? null : await _db.ProveedorTrabajadores.AsNoTracking()
-                    .Where(x => x.TrabajadorId == tarea.Tarea.SupervisorId && !x.IsDeleted)
-                    .Select(x => new
-                    {
-                        supervisorId = x.TrabajadorId,
-                        nombre = $"{x.Nombre} {x.ApellidoPaterno}".Trim(),
-                        tipoDeMiembro = x.TipoDeMiembro,
-                        telefono = x.Telefono
-                    }).FirstOrDefaultAsync(),
+                trabajador = trabajador,
+                supervisor = supervisor,
                 observations = observaciones,
                 evidences = evidencias,
                 timeline = timeline,
@@ -1062,13 +1079,21 @@ public class TareasController : ControllerBase
 
     private async Task<int> GetMinutosSegundaNotificacionAsync()
     {
-        var configuracion = await _db.ConfiguracionNotificacion
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x =>
-                x.Clave == Constants.ConfiguracionNotificacion
-                    .TIEMPO_SEGUNDA_NOTIFICACION_MINUTOS);
+        var minutos = await _cache.GetOrCreateAsync("cfg:minutosSegundaNotificacion", async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = CacheCatalogosTtl;
 
-        return GetConfigInt(configuracion?.Valor);
+            var configuracion = await _db.ConfiguracionNotificacion
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x =>
+                    x.Clave == Constants.ConfiguracionNotificacion
+                        .TIEMPO_SEGUNDA_NOTIFICACION_MINUTOS);
+
+            return GetConfigInt(configuracion?.Valor);
+        });
+
+        // Si la configuración no existe, GetConfigInt lanza y no se cachea nada.
+        return minutos;
     }
 
     private int GetConfigInt(string? valor)
@@ -1084,17 +1109,62 @@ public class TareasController : ControllerBase
 
     private async Task<int> GetIdEstatusGastoSinRespuestaAsync(string estatusDesc)
     {
-        var estatus = await _db.CatEstatusGasto
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x =>
-                x.Estatus == estatusDesc);
-
-        if (estatus == null)
+        return await _cache.GetOrCreateAsync($"cfg:estatusGasto:{estatusDesc}", async entry =>
         {
-            throw new InvalidOperationException(
-                $"No se encontró el estatus de gasto '{estatusDesc}'.");
+            entry.AbsoluteExpirationRelativeToNow = CacheCatalogosTtl;
+
+            var estatus = await _db.CatEstatusGasto
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x =>
+                    x.Estatus == estatusDesc);
+
+            if (estatus == null)
+            {
+                throw new InvalidOperationException(
+                    $"No se encontró el estatus de gasto '{estatusDesc}'.");
+            }
+
+            return estatus.IdCatEstatusGasto;
+        });
+    }
+
+    /// <summary>
+    /// Consulta NomClick en una conexión independiente para poder ejecutarla
+    /// en paralelo con las consultas de EF (que comparten un solo DbContext).
+    /// </summary>
+    private async Task<string?> ObtenerObservacionAccionAsync(long tareaId)
+    {
+        if (string.IsNullOrWhiteSpace(_nomClickConnectionString))
+        {
+            return null;
         }
 
-        return estatus.IdCatEstatusGasto;
+        try
+        {
+            await using var conn = new Microsoft.Data.SqlClient.SqlConnection(_nomClickConnectionString);
+            await conn.OpenAsync();
+
+            await using var cmd = conn.CreateCommand();
+            var p = cmd.CreateParameter();
+            p.ParameterName = "@idRegistro";
+            p.Value = tareaId;
+            cmd.Parameters.Add(p);
+
+            cmd.CommandText = @"
+                SELECT TOP 1 LTRIM(RTRIM(Observaciones)) AS Observaciones
+                FROM [dbo].[tb_Acciones]
+                WHERE idRegistro = @idRegistro
+                  AND Observaciones IS NOT NULL
+                  AND LTRIM(RTRIM(Observaciones)) <> ''";
+
+            var result = await cmd.ExecuteScalarAsync();
+            var texto = result?.ToString()?.Trim();
+            return string.IsNullOrWhiteSpace(texto) ? null : texto;
+        }
+        catch (Exception exAcciones)
+        {
+            _logger.LogWarning(exAcciones, "No se pudo consultar observación de tb_Acciones para TareaId {TareaId} en Get.", tareaId);
+            return null;
+        }
     }
 }

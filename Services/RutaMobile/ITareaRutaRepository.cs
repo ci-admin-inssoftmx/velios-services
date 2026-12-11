@@ -12,6 +12,7 @@ public interface ITareaRutaRepository
     Task<bool> RutaEstaActivaAsync(int rutaId, int tareaId);
     Task<List<int>> ObtenerTareaIdsConRutaActivaAsync(IEnumerable<int> tareaIds);
     Task<RutaDto?> ObtenerUltimaRutaPorTareaAsync(int tareaId); // ← NUEVO
+    Task<List<RutaDto>> ObtenerRutasPorTareaAsync(int tareaId);
 }
 
 public class TareaRutaRepository : ITareaRutaRepository
@@ -120,5 +121,19 @@ public class TareaRutaRepository : ITareaRutaRepository
 
         using var conn = new SqlConnection(_connectionString);
         return await conn.QuerySingleOrDefaultAsync<RutaDto>(sql, new { TareaId = tareaId });
+    }
+
+    public async Task<List<RutaDto>> ObtenerRutasPorTareaAsync(int tareaId)
+    {
+        const string sql = @"
+            SELECT Id, TareaId, Estado, LatitudInicio, LongitudInicio, FechaHoraInicio,
+                   LatitudFin, LongitudFin, FechaHoraFin
+            FROM tb_TareaRuta
+            WHERE TareaId = @TareaId
+            ORDER BY Id ASC";
+
+        using var conn = new SqlConnection(_connectionString);
+        var result = await conn.QueryAsync<RutaDto>(sql, new { TareaId = tareaId });
+        return result.ToList();
     }
 }

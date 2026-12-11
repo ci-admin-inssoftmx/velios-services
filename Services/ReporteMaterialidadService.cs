@@ -72,18 +72,21 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         var cliente = await _repository.ObtenerClienteAsync(tarea.ClienteId)
             ?? throw new InvalidOperationException($"No se encontró el cliente.");
 
+        // Logotipo del cliente (tb_Empresas.PathLogo en Nomclick) para el pie del informe.
+        var logoClienteBytes = ValidarImagenLogo(
+            await _repository.ObtenerLogoClienteAsync(tarea.ClienteId));
+
         tarea.DireccionCentroTrabajo = await _repository.ObtenerDireccionCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.TelefonoCentroTrabajo = await _repository.ObtenerTelefonoCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.NombreCentroTrabajo = await _repository.ObtenerNombreCentroTrabajoAsync(tarea.CentroTrabajoId);
-        // El correo del supervisor debe ser el del supervisor asignado en la
-        // web de clientes (SupervisorId de la tarea). Solo si la tarea no lo
-        // tiene se conserva el respaldo anterior.
+        // El bloque "Información general del cliente" debe mostrar el correo del
+        // supervisor del cliente (Nomclick, tb_Empleados); el supervisor de la tarea
+        // es del proveedor y no corresponde a este dato. Si el cliente no tiene
+        // supervisor con correo se usa el correo de contacto del cliente.
+        tarea.EmailSupervisor =
+            await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId);
         if (string.IsNullOrWhiteSpace(tarea.EmailSupervisor))
-        {
-            tarea.EmailSupervisor =
-                await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
-                ?? cliente.Correo;
-        }
+            tarea.EmailSupervisor = cliente.Correo;
 
         // Mapa de seguimiento de ruta (null si la tarea no tiene ruta). Si falla, el reporte sale sin esa página.
         MapaRutaReporteDto? mapaRuta = null;
@@ -137,7 +140,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
 
                 await Task.WhenAll(mapaT, geoT);
 
-                mapaCache[clave] = ReducirImagen(mapaT.Result, maxAncho: 400, calidad: 60);
+                mapaCache[clave] = ReducirImagen(mapaT.Result, maxAncho: 640, calidad: 80);
                 geoCache[clave] = geoT.Result;
             }
             finally
@@ -235,7 +238,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
             catch { qrBytes = null; }
         }
 
-        return ConstruirPdf(reporte, qrBytes, logoProveedorTask.Result, archivosTareaTask.Result, mapaRuta);
+        return ConstruirPdf(reporte, qrBytes, logoProveedorTask.Result, logoClienteBytes, archivosTareaTask.Result, mapaRuta);
     }
 
     private async Task<List<ArchivoAdjunto>> DescargarArchivosTareaAsync(string? imageUrlCsv, SemaphoreSlim semaforo)
@@ -278,6 +281,27 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
 
         archivosTarea.AddRange(await Task.WhenAll(tareasAdjuntos));
         return archivosTarea;
+    }
+
+    /// <summary>
+    /// Valida que los bytes recibidos correspondan a una imagen que QuestPDF pueda dibujar.
+    /// Si el logotipo almacenado está vacío o corrupto se devuelve null para no romper el PDF.
+    /// </summary>
+    private static byte[]? ValidarImagenLogo(byte[]? bytes)
+    {
+        if (bytes == null || bytes.Length == 0) return null;
+
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            using var bitmap = SKBitmap.Decode(stream);
+            return bitmap == null ? null : bytes;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[ReporteMaterialidad] Logo del cliente inválido: {ex.Message}");
+            return null;
+        }
     }
 
     private static byte[]? ReducirImagen(byte[]? bytesOriginales, int maxAncho = 900, int calidad = 70)
@@ -362,21 +386,23 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
             var lng = longitud.ToString(CultureInfo.InvariantCulture);
 
             var styles =
-                "&style=feature:all|element:geometry|color:0x1a2744" +
-                "&style=feature:all|element:labels.text.fill|color:0x8ec3b9" +
-                "&style=feature:all|element:labels.text.stroke|color:0x1a3646" +
-                "&style=feature:water|element:geometry|color:0x0e1626" +
-                "&style=feature:road|element:geometry|color:0x304a7d" +
-                "&style=feature:road|element:geometry.stroke|color:0x255763" +
-                "&style=feature:road.highway|element:geometry|color:0x2c6675" +
-                "&style=feature:poi|element:geometry|color:0x283d6a" +
-                "&style=feature:landscape|element:geometry|color:0x1d2c4d" +
-                "&style=feature:transit|element:geometry|color:0x2f3948" +
-                "&style=feature:administrative|element:geometry.stroke|color:0x4b6878";
+                "&style=feature:all|element:geometry|color:0x1A2744" +
+                "&style=feature:water|element:geometry|color:0x0E1B33" +
+                "&style=feature:landscape.man_made|element:geometry|color:0x24365C" +
+                "&style=feature:landscape.natural|element:geometry|color:0x1A2744" +
+                "&style=feature:poi|visibility:off" +
+                "&style=feature:road|element:geometry|color:0x3F5F92" +
+                "&style=feature:road|element:geometry.stroke|color:0x5B7CAE" +
+                "&style=feature:road.highway|element:geometry|color:0x4E7DB8" +
+                "&style=feature:road.highway|element:geometry.stroke|color:0x88AEDC" +
+                "&style=feature:transit|visibility:off" +
+                "&style=feature:administrative|element:geometry.stroke|color:0x3E5A85" +
+                "&style=feature:all|element:labels.text.fill|color:0xD7E7F5" +
+                "&style=feature:all|element:labels.text.stroke|color:0x0A1526";
 
             var mapaUrl =
                 $"https://maps.googleapis.com/maps/api/staticmap" +
-                $"?center={lat},{lng}&zoom=16&size=400x200&scale=1" +
+                $"?center={lat},{lng}&zoom=14&size=640x388&scale=2&maptype=roadmap&language=es" +
                 styles +
                 $"&key={apiKey}";
 
@@ -514,7 +540,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         return texto.Length <= maxCaracteres ? texto : texto.Substring(0, maxCaracteres).TrimEnd() + "...";
     }
 
-    private byte[] ConstruirPdf(ReporteMaterialidadDto reporte, byte[]? qrBytes, byte[]? logoProveedorBytes, List<ArchivoAdjunto> archivosTarea, MapaRutaReporteDto? mapaRuta)
+    private byte[] ConstruirPdf(ReporteMaterialidadDto reporte, byte[]? qrBytes, byte[]? logoProveedorBytes, byte[]? logoClienteBytes, List<ArchivoAdjunto> archivosTarea, MapaRutaReporteDto? mapaRuta)
     {
         var tarea = reporte.Tarea;
         var cliente = reporte.Cliente;
@@ -566,7 +592,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                         logoProveedorBytes)); // Pasa correctamente la variable del logo
 
                 page.Footer().Element(c =>
-                    CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                    CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, logoClienteBytes, qrBytes, carpetaIconBytes));
             });
             // =========================================================
             // PÁGINA 2: SEGUIMIENTO DE RUTA (solo si la tarea tiene ruta)
@@ -590,7 +616,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                             tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
 
                     page.Footer().Element(c =>
-                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, logoClienteBytes, qrBytes, carpetaIconBytes));
                 });
             }
 
@@ -754,22 +780,20 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                                                 layers.PrimaryLayer().Element(bg =>
                                                 {
                                                     if (evidencia.MapaBytes is not null && evidencia.MapaBytes.Length > 0)
-                                                        bg.Background("#1a2744").Image(evidencia.MapaBytes, ImageScaling.FitWidth);
+                                                        bg.Background(Colors.White).Image(evidencia.MapaBytes, ImageScaling.FitArea);
                                                     else
-                                                        bg.Background("#1a2744").AlignCenter().AlignMiddle()
-                                                            .Text("Sin mapa").FontSize(8).FontColor(Colors.White);
+                                                        bg.Background("#1A2744").AlignCenter().AlignMiddle()
+                                                            .Text("Sin mapa").FontSize(8).FontColor("#D7E7F5");
                                                 });
 
-                                                layers.Layer().Background("#7324364D");
-
+                                                // Marcador discreto sobre la coordenada exacta (centro del mapa).
                                                 layers.Layer().AlignCenter().AlignMiddle()
                                                     .Element(pin =>
                                                     {
-                                                        pin.Width(26).Height(26)
-                                                           .Background(Colors.White)
-                                                           .CornerRadius(13)
-                                                           .AlignCenter().AlignMiddle()
-                                                           .Text("📍").FontSize(13);
+                                                        pin.Width(10).Height(10)
+                                                           .Background("#F15A24")
+                                                           .Border(2).BorderColor(Colors.White)
+                                                           .CornerRadius(5);
                                                     });
                                             });
                                         });
@@ -805,7 +829,7 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                     });
 
                     page.Footer().Element(c =>
-                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", logoBytes, qrBytes, logoProveedorBytes, carpetaIconBytes));
+                        CrearFooter(c, clienteDisplay, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", logoBytes, logoClienteBytes, qrBytes, carpetaIconBytes));
                 });
             }
         });
@@ -1136,48 +1160,44 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
                 var excedido = diferencia < 0;
 
                 var mPres = ReporteLayout.Ajustar(presupuesto > 0 ? $"${presupuesto:N2} {tarea.Moneda}" : "N/A", 30, 12, 8, 16);
+                var mEjec = ReporteLayout.Ajustar(presupuesto > 0 ? $"${ejecutado:N2} {tarea.Moneda}" : "N/A", 30, 11, 8, 14);
                 var mDif = ReporteLayout.Ajustar(presupuesto > 0 ? $"${Math.Abs(diferencia):N2} {tarea.Moneda}" : "N/A", 30, 11, 8, 14);
 
                 right.Item().PaddingTop(4).Background("#24364D").CornerRadius(6).Padding(12).Column(c =>
                 {
-                    // PRESUPUESTO
+                    // PRESUPUESTO ORIGINAL: monto asignado originalmente a la tarea
                     c.Item().AlignCenter().Text("PRESUPUESTO")
                         .FontSize(8.5f).FontColor(Colors.White).SemiBold();
+                    c.Item().AlignCenter().Text("ORIGINAL")
+                        .FontSize(8).FontColor(Colors.White).SemiBold();
                     c.Item().AlignCenter().Text(mPres.Texto)
                         .Bold().FontSize(mPres.Size).FontColor(Colors.White);
 
-                    // ORIGINAL
-                    c.Item().PaddingTop(3).AlignCenter().Text("ORIGINAL")
-                        .FontSize(8).FontColor(Colors.White).SemiBold();
-                    c.Item().AlignCenter().Text("N/A")
-                        .Bold().FontSize(11).FontColor(Colors.White);
-
-                    // EJECUTADO
+                    // EJECUTADO: monto ejercido
                     c.Item().PaddingTop(3).AlignCenter().Text("EJECUTADO")
                         .FontSize(8).FontColor(Colors.White).SemiBold();
+                    c.Item().AlignCenter().Text(mEjec.Texto)
+                        .Bold().FontSize(mEjec.Size).FontColor(Colors.White);
 
-                    // FILA DEL RESULTADO Y SU INDICADOR
-                    c.Item().PaddingTop(2).Row(r =>
+                    // DISPONIBLE / EXCEDIDO: etiqueta con indicador y monto centrado
+                    c.Item().PaddingTop(3).Row(r =>
                     {
                         r.RelativeItem().AlignCenter().Row(inner =>
                         {
-                            inner.ConstantItem(12).AlignMiddle().AlignCenter()
+                            inner.AutoItem().AlignMiddle()
                                 .Width(8).Height(8)
                                 .Background(excedido ? "#EF4444" : "#22C55E")
                                 .CornerRadius(4);
 
                             inner.ConstantItem(4);
 
-                            inner.RelativeItem().AlignMiddle()
-                                .Text(mDif.Texto)
-                                .Bold().FontSize(mDif.Size).FontColor(Colors.White);
+                            inner.AutoItem().AlignMiddle()
+                                .Text(excedido ? "EXCEDIDO" : "DISPONIBLE")
+                                .FontSize(8).FontColor(Colors.White).SemiBold();
                         });
                     });
-
-                    // DISPONIBLE / EXCEDIDO (etiqueta inferior)
-                    c.Item().PaddingTop(1).AlignCenter()
-                        .Text(excedido ? "EXCEDIDO" : "DISPONIBLE")
-                        .FontSize(8).FontColor(Colors.White).SemiBold();
+                    c.Item().PaddingTop(1).AlignCenter().Text(mDif.Texto)
+                        .Bold().FontSize(mDif.Size).FontColor(Colors.White);
                 });
 
                 right.Item().PaddingTop(4).Column(suc =>
@@ -1264,14 +1284,15 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
         IContainer container,
         string clienteDisplay,
         string direccionDisplay,
-        string nombreProyecto,
+        string nombreCentroTrabajo,
+        string nombrePlanTrabajo,
         byte[]? logoBytes,
+        byte[]? logoClienteBytes,
         byte[]? qrBytes,
-        byte[]? logoProveedorBytes,
         byte[]? carpetaIconBytes)
     {
-        var nomGrande = ReporteLayout.Ajustar(nombreProyecto, 45, 11, 8, 26);
-        var nomChico = ReporteLayout.Ajustar(nombreProyecto, 45, 9, 7, 26);
+        var nomGrande = ReporteLayout.Ajustar(nombreCentroTrabajo, 45, 11, 8, 26);
+        var nomChico = ReporteLayout.Ajustar(nombrePlanTrabajo, 45, 9, 7, 26);
         var dirFooter = ReporteLayout.Ajustar(direccionDisplay, 160, 8, 7, 90);
 
         container.PaddingLeft(28).Column(column =>
@@ -1309,9 +1330,9 @@ public class ReporteMaterialidadService : IReporteMaterialidadService
 
                     r.RelativeItem().AlignCenter().Row(logoRow =>
                     {
-                        if (logoProveedorBytes is not null && logoProveedorBytes.Length > 0)
+                        if (logoClienteBytes is not null && logoClienteBytes.Length > 0)
                             logoRow.ConstantItem(55).Height(30).AlignCenter().AlignMiddle()
-                                .Element(img => img.Image(logoProveedorBytes, ImageScaling.FitArea));
+                                .Element(img => img.Image(logoClienteBytes, ImageScaling.FitArea));
                         else if (logoBytes is not null && logoBytes.Length > 0)
                             logoRow.ConstantItem(55).Height(30).AlignCenter().AlignMiddle()
                                 .Element(img => img.Image(logoBytes, ImageScaling.FitArea));

@@ -2,6 +2,7 @@
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using SkiaSharp;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -72,20 +73,23 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
         if (cliente is null)
             throw new InvalidOperationException($"No se encontró el cliente de la tarea con id {tarea.ClienteId}.");
 
+        // Logotipo del cliente (tb_Empresas.PathLogo en Nomclick) para el pie del reporte.
+        var logoClienteBytes = ValidarImagenLogo(
+            await _repository.ObtenerLogoClienteAsync(tarea.ClienteId));
+
         var evidencias = await _repository.ObtenerEvidenciasPorTareaAsync(tarea.TareaId);
         tarea.Observaciones = await _repository.ObtenerObservacionesPorTareaAsync(tarea.TareaId);
         tarea.DireccionCentroTrabajo = await _repository.ObtenerDireccionCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.TelefonoCentroTrabajo = await _repository.ObtenerTelefonoCentroTrabajoAsync(tarea.CentroTrabajoId);
         tarea.NombreCentroTrabajo = await _repository.ObtenerNombreCentroTrabajoAsync(tarea.CentroTrabajoId);
-        // El correo del supervisor debe ser el del supervisor asignado en la
-        // web de clientes (SupervisorId de la tarea). Solo si la tarea no lo
-        // tiene se conserva el respaldo anterior.
+        // El bloque "Información general del cliente" debe mostrar el correo del
+        // supervisor del cliente (Nomclick, tb_Empleados); el supervisor de la tarea
+        // es del proveedor y no corresponde a este dato. Si el cliente no tiene
+        // supervisor con correo se usa el correo de contacto del cliente.
+        tarea.EmailSupervisor =
+            await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId);
         if (string.IsNullOrWhiteSpace(tarea.EmailSupervisor))
-        {
-            tarea.EmailSupervisor =
-                await _repository.ObtenerEmailSupervisorClienteAsync(tarea.ClienteId, tarea.CentroTrabajoId)
-                ?? cliente.Correo;
-        }
+            tarea.EmailSupervisor = cliente.Correo;
 
         // Mapa de seguimiento de ruta (null si la tarea no tiene ruta). Si falla, el reporte sale sin esa página.
         MapaRutaReporteDto? mapaRuta = null;
@@ -165,7 +169,7 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
             Resumen = ConstruirResumen(tarea)
         };
 
-        return await ConstruirPdfAsync(reporte, logoProveedorBytes, mapaRuta);
+        return await ConstruirPdfAsync(reporte, logoProveedorBytes, logoClienteBytes, mapaRuta);
     }
 
     private static ResumenReporteDto ConstruirResumen(TareaReporteDto tarea)
@@ -186,6 +190,27 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
     // timeout, hiccup de red) descartaba la imagen para siempre sin volver a
     // intentar. Mismo patrón que ya se validó en el reporte final.
     private static readonly TimeSpan TimeoutDescargaImagen = TimeSpan.FromSeconds(12);
+
+    /// <summary>
+    /// Valida que los bytes recibidos correspondan a una imagen que QuestPDF pueda dibujar.
+    /// Si el logotipo almacenado está vacío o corrupto se devuelve null para no romper el PDF.
+    /// </summary>
+    private static byte[]? ValidarImagenLogo(byte[]? bytes)
+    {
+        if (bytes == null || bytes.Length == 0) return null;
+
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            using var bitmap = SKBitmap.Decode(stream);
+            return bitmap == null ? null : bytes;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[ReportePreeliminar] Logo del cliente inválido: {ex.Message}");
+            return null;
+        }
+    }
 
     private async Task<byte[]?> DescargarImagenAsync(string url, int intentos = 3)
     {
@@ -226,17 +251,23 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
             var lng = longitud.ToString(CultureInfo.InvariantCulture);
 
             var styles =
-                "&style=feature:water|color:0xA9CCE3" +
-                "&style=feature:landscape|color:0xEAF2FB" +
-                "&style=feature:road|color:0xFFFFFF" +
-                "&style=feature:road|element:geometry.stroke|color:0xC9D6E3" +
-                "&style=feature:poi|visibility:simplified" +
-                "&style=feature:poi|element:geometry|color:0xD6E4F0" +
-                "&style=feature:administrative|element:labels.text.fill|color:0x24364D";
+                "&style=feature:all|element:geometry|color:0x1A2744" +
+                "&style=feature:water|element:geometry|color:0x0E1B33" +
+                "&style=feature:landscape.man_made|element:geometry|color:0x24365C" +
+                "&style=feature:landscape.natural|element:geometry|color:0x1A2744" +
+                "&style=feature:poi|visibility:off" +
+                "&style=feature:road|element:geometry|color:0x3F5F92" +
+                "&style=feature:road|element:geometry.stroke|color:0x5B7CAE" +
+                "&style=feature:road.highway|element:geometry|color:0x4E7DB8" +
+                "&style=feature:road.highway|element:geometry.stroke|color:0x88AEDC" +
+                "&style=feature:transit|visibility:off" +
+                "&style=feature:administrative|element:geometry.stroke|color:0x3E5A85" +
+                "&style=feature:all|element:labels.text.fill|color:0xD7E7F5" +
+                "&style=feature:all|element:labels.text.stroke|color:0x0A1526";
 
             var mapaUrl =
                 $"https://maps.googleapis.com/maps/api/staticmap" +
-                $"?center={lat},{lng}&zoom=17&size=900x450&scale=2&maptype=roadmap" +
+                $"?center={lat},{lng}&zoom=14&size=640x388&scale=2&maptype=roadmap&language=es" +
                 styles +
                 $"&key={apiKey}";
 
@@ -361,7 +392,7 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
         return texto.Length <= maxCaracteres ? texto : texto.Substring(0, maxCaracteres).TrimEnd() + "...";
     }
 
-    private async Task<byte[]> ConstruirPdfAsync(ReporteMaterialidadDto reporte, byte[]? logoProveedorBytes, MapaRutaReporteDto? mapaRuta)
+    private async Task<byte[]> ConstruirPdfAsync(ReporteMaterialidadDto reporte, byte[]? logoProveedorBytes, byte[]? logoClienteBytes, MapaRutaReporteDto? mapaRuta)
     {
         CargarRecursosEstaticos();
 
@@ -432,7 +463,7 @@ public class ReportePreeliminarService : IReporteMaterialidadPreeliminarService
                     CrearContenidoPrincipalConSidebar(c, reporte, clienteDisplay, direccionDisplay, _logoBytes, archivosTarea, _pdfIconBytes, _personaIconBytes, _documentoIconBytes, _carpetaIconBytes));
 
                 page.Footer().Element(c =>
-                    CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
+                    CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", _logoBytes, logoClienteBytes, _carpetaIconBytes));
             });
 
             // =========================================================
@@ -455,7 +486,7 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                         PaginaMapaRutaReporte.Contenido(c, mapaRuta, tarea, direccionDisplay, _documentoIconBytes, _carpetaIconBytes,
                             tarea.Evidencias.Select(e => e.EvidenciaId).ToHashSet()));
                     page.Footer().Element(c =>
-                        CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
+                        CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", _logoBytes, logoClienteBytes, _carpetaIconBytes));
                 });
             }
 
@@ -611,20 +642,20 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                                                 layers.PrimaryLayer().Element(bg =>
                                                 {
                                                     if (evidencia.MapaBytes is not null && evidencia.MapaBytes.Length > 0)
-                                                        bg.Image(evidencia.MapaBytes, ImageScaling.FitArea);
+                                                        bg.Background(Colors.White).Image(evidencia.MapaBytes, ImageScaling.FitArea);
                                                     else
-                                                        bg.Background("#24364D").AlignCenter().AlignMiddle()
-                                                            .Text("Sin mapa").FontSize(8).FontColor(Colors.White);
+                                                        bg.Background("#1A2744").AlignCenter().AlignMiddle()
+                                                            .Text("Sin mapa").FontSize(8).FontColor("#D7E7F5");
                                                 });
-                                                layers.Layer().Background("#7324364D");
+
+                                                // Marcador discreto sobre la coordenada exacta (centro del mapa).
                                                 layers.Layer().AlignCenter().AlignMiddle()
                                                     .Element(pin =>
                                                     {
-                                                        pin.Width(26).Height(26)
-                                                           .Background(Colors.White)
-                                                           .CornerRadius(13)
-                                                           .AlignCenter().AlignMiddle()
-                                                           .Text("📍").FontSize(13);
+                                                        pin.Width(10).Height(10)
+                                                           .Background("#F15A24")
+                                                           .Border(2).BorderColor(Colors.White)
+                                                           .CornerRadius(5);
                                                     });
                                             });
                                         });
@@ -660,7 +691,7 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
                     });
 
                     page.Footer().Element(c =>
-                        CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", _logoBytes, logoProveedorBytes, _carpetaIconBytes));
+                        CrearFooter(c, direccionDisplay, tarea.NombreCentroTrabajo ?? "Sin centro de trabajo", tarea.NombreProyecto ?? "Sin plan de trabajo", _logoBytes, logoClienteBytes, _carpetaIconBytes));
                 });
             }
         });
@@ -1079,13 +1110,14 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
     private static void CrearFooter(
         IContainer container,
         string direccionDisplay,
-        string nombreProyecto,
+        string nombreCentroTrabajo,
+        string nombrePlanTrabajo,
         byte[]? logoBytes,
-        byte[]? logoProveedorBytes,
+        byte[]? logoClienteBytes,
         byte[]? carpetaIconBytes)
     {
-        var nomGrande = ReporteLayout.Ajustar(nombreProyecto, 45, 11, 8, 26);
-        var nomChico = ReporteLayout.Ajustar(nombreProyecto, 45, 9, 7, 26);
+        var nomGrande = ReporteLayout.Ajustar(nombreCentroTrabajo, 45, 11, 8, 26);
+        var nomChico = ReporteLayout.Ajustar(nombrePlanTrabajo, 45, 9, 7, 26);
         var dirFooter = ReporteLayout.Ajustar(direccionDisplay, 160, 8, 7, 90);
         container.PaddingLeft(28).Column(column =>
         {
@@ -1098,9 +1130,9 @@ CrearHeader(c, _logoBytes, "INFORME PRELIMINAR", "Seguimiento de Ruta"));
 
                 r.RelativeItem().AlignCenter().Row(logoRow =>
                 {
-                    if (logoProveedorBytes is not null && logoProveedorBytes.Length > 0)
+                    if (logoClienteBytes is not null && logoClienteBytes.Length > 0)
                         logoRow.ConstantItem(55).Height(30).AlignCenter().AlignMiddle()
-                            .Element(img => img.Image(logoProveedorBytes, ImageScaling.FitArea));
+                            .Element(img => img.Image(logoClienteBytes, ImageScaling.FitArea));
                     else if (logoBytes is not null && logoBytes.Length > 0)
                         logoRow.ConstantItem(55).Height(30).AlignCenter().AlignMiddle()
                             .Element(img => img.Image(logoBytes, ImageScaling.FitArea));
