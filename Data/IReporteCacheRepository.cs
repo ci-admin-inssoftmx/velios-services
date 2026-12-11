@@ -8,6 +8,9 @@ namespace velios.Api.Data
         /// <summary>Busca un registro vigente (Procesando o Completado) por clave hash.</summary>
         Task<ReporteCacheEntity> ObtenerVigentePorClave(string claveHash);
 
+        /// <summary>Busca en una sola consulta los registros vigentes de varias claves hash.</summary>
+        Task<List<ReporteCacheEntity>> ObtenerVigentesPorClaves(IEnumerable<string> clavesHash);
+
         Task<ReporteCacheEntity> ObtenerPorJobId(string jobId);
 
         Task<long> Crear(ReporteCacheEntity entidad);
